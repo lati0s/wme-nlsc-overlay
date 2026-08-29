@@ -11,3 +11,5 @@ tests/manual/*.log
 .playwright*
 RELEASE_NOTES.md
 .kiro/
+.codex/
+.agents/
