@@ -1,6 +1,6 @@
 # 服務使用條款
 
-**WME NLSC Overlay**（以下簡稱「本套件」）是由 Waze Community Taiwan 開發的個人使用 Tampermonkey 使用者腳本，於 Waze Map Editor（WME）中疊加內政部國土測繪中心（以下簡稱「國土測繪中心」）所提供之國土測繪圖資服務雲（https://maps.nlsc.gov.tw）WMTS 圖磚，作為視覺參考圖層。當您安裝、啟用或使用本套件時，即代表您無條件同意本使用條款：
+**WME NLSC Overlay**（以下簡稱「本套件」）是由 lati0s 開發的個人使用 Tampermonkey 使用者腳本，於 Waze Map Editor（WME）中疊加內政部國土測繪中心（以下簡稱「國土測繪中心」）所提供之國土測繪圖資服務雲（https://maps.nlsc.gov.tw）WMTS 圖磚，作為視覺參考圖層。當您安裝、啟用或使用本套件時，即代表您無條件同意本使用條款：
 
 ## 一、服務性質
 
@@ -66,6 +66,6 @@
 
 ---
 
-**聯絡方式**：如對本條款有任何疑問，請至 [GitHub Issues](https://github.com/waze-community-taiwan/wme-nlsc-overlay/issues) 提出。
+**聯絡方式**：如對本條款有任何疑問，請至 [GitHub Issues](https://github.com/lati0s/wme-nlsc-overlay/issues) 提出。
 
 **最後更新日期**：2026 年 5 月 25 日
