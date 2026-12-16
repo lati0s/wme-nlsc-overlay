@@ -1,5 +1,7 @@
 # 服務使用條款
 
+**語言 / Language：** [繁體中文（正文）](#服務使用條款) | [English (Reference)](#terms-of-service-english-reference)
+
 **WME NLSC Overlay**（以下簡稱「本套件」）是由 lati0s 開發的個人使用 Tampermonkey 使用者腳本，於 Waze Map Editor（WME）中疊加內政部國土測繪中心（以下簡稱「國土測繪中心」）所提供之國土測繪圖資服務雲（https://maps.nlsc.gov.tw）WMTS 圖磚，作為視覺參考圖層。當您安裝、啟用或使用本套件時，即代表您無條件同意本使用條款：
 
 ## 一、服務性質
@@ -69,3 +71,79 @@
 **聯絡方式**：如對本條款有任何疑問，請至 [GitHub Issues](https://github.com/lati0s/wme-nlsc-overlay/issues) 提出。
 
 **最後更新日期**：2026 年 5 月 25 日
+
+---
+
+## Terms of Service (English Reference)
+
+> *This English translation is provided for convenience only. In the event of any discrepancy or ambiguity, the Traditional Chinese original above and the official Terms of Use of the National Land Surveying and Mapping Center (NLSC) shall prevail.*
+
+**WME NLSC Overlay** (hereinafter referred to as the "Script") is a personal-use Tampermonkey userscript originally developed by `lati0s` to overlay WMTS map tiles provided by the National Land Surveying and Mapping Center (NLSC), Ministry of the Interior (`https://maps.nlsc.gov.tw`), inside the Waze Map Editor (WME) as a visual reference layer. By installing, enabling, or using this Script, you unconditionally agree to these Terms of Service:
+
+### 1. Nature of Service
+
+1. This Script is a Tampermonkey userscript published by the project maintainers whose sole function is to request OGC WMTS map tiles from NLSC directly inside your local browser and display them on the Waze Map Editor map canvas.
+2. This Script does not store, resell, or redistribute any NLSC map data; all tiles are fetched directly from NLSC by your local browser.
+3. This Script is not an official product of Waze or NLSC, and no partnership, sponsorship, endorsement, or agency relationship exists with either party.
+
+### 2. Relationship to NLSC Terms of Use
+
+1. The map tiles used by this Script originate from NLSC's Taiwan Map Service. Using those tiles through this Script constitutes using NLSC's service, and **you must comply with NLSC's official Terms of Use** (`https://maps.nlsc.gov.tw`).
+2. In the event of any conflict between these Terms and NLSC's Terms of Use regarding map data usage, **NLSC's Terms of Use shall govern**.
+3. The following obligations from NLSC's Terms of Use are summarized below for convenience, while the official NLSC text remains authoritative:
+   - **Permitted Use**: Tiles may be displayed publicly with attribution for lawful purposes such as websites, videos, educational print materials, or academic publications, **but bulk downloading is prohibited**.
+   - **Copyright Protection**: Watermarks, copyright notices, or identifying marks embedded in tiles **must not be altered, removed, or obscured in any manner**.
+   - **Usage Limits**: NLSC may restrict request counts, data volume, or bandwidth at any time according to system policies without prior notice.
+   - **Service Changes**: NLSC reserves the right to discontinue the service, convert it to a paid service, display advertisements on maps, or modify, suspend, or terminate the service at any time.
+4. Project maintainers may adjust layer configurations, default tile endpoints, or disable related features at any time without prior notice in response to changes in NLSC's service.
+
+### 3. Relationship to Waze
+
+1. This Script is not an official Waze tool and has not been reviewed, approved, or endorsed by Waze, Inc. or its affiliates.
+2. When using this Script, you remain bound by Waze Map Editor's Terms of Service, editing guidelines, and local community rules. Any impact on your Waze account status or editing privileges (including but not limited to rank adjustments or suspension) arising from using this Script is solely your responsibility, and project maintainers assume no liability.
+
+### 4. Acceptable Use and Prohibited Conduct
+
+When using this Script, you must not:
+
+1. Perform bulk, automated, or batch downloading of NLSC tiles for local storage, redistribution, or commercial exploitation.
+2. Modify this Script to bypass rate, volume, or bandwidth limits imposed by NLSC.
+3. Remove, alter, or obscure copyright notices, attribution labels, or watermarks on the tiles.
+4. Use tiles obtained through this Script for paid services, member-gated mapping products, or any other purpose violating Article 4 of NLSC's Terms of Use.
+5. Use tiles or derivative content in violation of the laws of the Republic of China (Taiwan), Waze Terms of Service, or public order and good morals.
+
+### 5. Disclaimers
+
+1. This Script is provided **"AS IS"**. The maintainers make **no warranties**, express or implied, regarding availability, timeliness, security, accuracy, or reliability.
+2. NLSC assumes no liability for service availability, timeliness, security, reliability, or data accuracy; likewise, project maintainers assume no liability for any loss caused by NLSC service outages, tile inaccuracies, interruptions, or changes.
+3. All risks and any direct, indirect, incidental, special, or consequential damages resulting from using, being unable to use, or misusing this Script (including but not limited to Waze editing errors, loss of account privileges, or data loss) are borne solely by you.
+4. Maintainers bear no liability for any loss arising from oral or written advice or information obtained through this Script, its maintainers, or related discussion channels.
+
+### 6. Service Modification and Termination
+
+1. Project maintainers may modify, suspend, terminate, or remove all or part of this Script's functionality at any time without prior notice.
+2. If NLSC discontinues, modifies, or introduces fees or additional conditions for its WMTS service, this Script may disable the affected layers or overall functionality accordingly without objection.
+3. This Script is updated over time; upgrading to the latest version may be required for continued operation, with update announcements published on the project GitHub repository (`https://github.com/waze-community-taiwan/wme-nlsc-overlay`).
+
+### 7. Intellectual Property
+
+1. The source code of this Script is released under the [MIT License](LICENSE), copyright © Waze Community Taiwan.
+2. Copyrights, trademarks, and all related rights in NLSC map tiles (including but not limited to EMAP, TOWN, CITY, and LANDSECT series) belong entirely to NLSC or their respective rightsholders. This Script claims no rights over tile data, grants no license to it, and confers no copyright upon users.
+
+### 8. Amendments
+
+Project maintainers reserve the right to amend these Terms of Service at any time. Amended terms take effect upon publication in the project GitHub repository. Continued use of the Script after amendments constitutes acceptance of the updated terms.
+
+### 9. Governing Law and Jurisdiction
+
+The interpretation and application of these Terms of Service shall be governed by the laws of the Republic of China (Taiwan). Any dispute arising out of or in connection with these Terms shall be submitted to the Taiwan Taipei District Court as the court of first instance.
+
+### 10. Right of Interpretation
+
+In the event of any ambiguity or matter not addressed herein, project maintainers reserve the final right of interpretation; matters concerning the use of NLSC map data remain governed by NLSC's official interpretation.
+
+---
+
+**Contact**: If you have any questions regarding these Terms, please open an issue at [GitHub Issues](https://github.com/lati0s/wme-nlsc-overlay/issues).
+
+**Last Updated**: May 25, 2026 (Traditional Chinese original); bilingual reference added Dec 16, 2026.

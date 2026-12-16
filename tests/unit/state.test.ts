@@ -94,6 +94,62 @@ describe("loadState floatBox defaults", () => {
   });
 });
 
+describe("loadState eyeCareMode validation and persistence", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("defaults eyeCareMode to 'off' on fresh or legacy state", () => {
+    expect(loadState().eyeCareMode).toBe("off");
+    localStorage.setItem(KEY, JSON.stringify({ aboveCode: "EMAP5" }));
+    expect(loadState().eyeCareMode).toBe("off");
+  });
+
+  it("round-trips valid eyeCareMode values", () => {
+    for (const mode of ["off", "paper", "muted", "soft-dark"] as const) {
+      const state = loadState();
+      state.eyeCareMode = mode;
+      saveState(state);
+      expect(loadState().eyeCareMode).toBe(mode);
+    }
+  });
+
+  it("falls back to 'off' on invalid or removed persisted eyeCareMode", () => {
+    for (const bad of ["bogus", "night-blue"]) {
+      localStorage.setItem(KEY, JSON.stringify({ eyeCareMode: bad }));
+      expect(loadState().eyeCareMode).toBe("off");
+    }
+  });
+});
+
+describe("loadState language validation and persistence", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("defaults language to 'auto' on fresh or legacy state", () => {
+    expect(loadState().language).toBe("auto");
+    localStorage.setItem(KEY, JSON.stringify({ aboveCode: "EMAP5" }));
+    expect(loadState().language).toBe("auto");
+  });
+
+  it("round-trips valid language preferences", () => {
+    for (const lang of ["auto", "zh-TW", "en"] as const) {
+      const state = loadState();
+      state.language = lang;
+      saveState(state);
+      expect(loadState().language).toBe(lang);
+    }
+  });
+
+  it("falls back to 'auto' on invalid persisted language preference", () => {
+    for (const bad of ["fr", "zh_CN", 42, null]) {
+      localStorage.setItem(KEY, JSON.stringify({ language: bad }));
+      expect(loadState().language).toBe("auto");
+    }
+  });
+});
+
 describe("loadState floatBox validation", () => {
   beforeEach(() => {
     localStorage.clear();

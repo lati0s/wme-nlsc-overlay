@@ -71,6 +71,10 @@ export function filterForColor(code: string, color: string | null): string {
   if (!filter) {
     filter = document.createElementNS(SVG_NS, "filter") as SVGFilterElement;
     filter.id = id;
+    filter.setAttribute("x", "0%");
+    filter.setAttribute("y", "0%");
+    filter.setAttribute("width", "100%");
+    filter.setAttribute("height", "100%");
     filter.setAttribute("color-interpolation-filters", "sRGB");
     matrix = document.createElementNS(SVG_NS, "feColorMatrix");
     matrix.setAttribute("type", "matrix");

@@ -2,6 +2,17 @@ import type { NlscLayer } from "./layers";
 import type { NlscState } from "./state";
 import type { NlscController } from "./controller";
 import type { BoxControls } from "./floatbox";
+import { EYE_CARE_MODES, type EyeCareMode } from "./eyecare";
+import {
+  LANGUAGE_PREFS,
+  formatLayerOptionText,
+  formatLayerTitle,
+  formatLayerTooltip,
+  getEyeCareText,
+  getMessages,
+  type LanguagePref,
+  type ResolvedLocale,
+} from "./i18n";
 import { renderTermsLink } from "./terms";
 
 export interface SidebarCallbacks {
@@ -10,6 +21,8 @@ export interface SidebarCallbacks {
   removeUserLayer: (code: string) => void;
   /** Script version from the userscript metablock; shown next to the heading. */
   version?: string;
+  /** Whether the script is running in local development / test mode. */
+  devMode?: boolean;
   /**
    * Imperative handle to the Floating Layer Box. When provided, the panel
    * renders a "懸浮視窗" section (enable toggle + opacity slider). Omitted by
@@ -24,14 +37,15 @@ const STYLE_ID = "nlsc-styles";
 const NLSC_STYLES = `
 /* WME's registered script tab pane is a bare container with no inner padding,
    so our content would otherwise hug both sidebar edges. Add our own gutter. */
-.nlsc-panel { font-size: 13px; padding: 0 12px; }
-.nlsc-panel h4 { margin: 8px 0 12px; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+.nlsc-panel { font-size: 15px; padding: 0 12px; }
+.nlsc-panel h4 { margin: 8px 0 12px; font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
+.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
 
 .nlsc-add-row { display: flex; gap: 8px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-select { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 13px; outline: none; }
+.nlsc-select { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 15px; outline: none; }
 .nlsc-select:focus { border-color: #2d6cdf; box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
 
-.nlsc-btn-primary { padding: 6px 14px; background: #2d6cdf; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; transition: background-color 0.15s, transform 0.05s; }
+.nlsc-btn-primary { padding: 7px 14px; background: #2d6cdf; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 15px; white-space: nowrap; transition: background-color 0.15s, transform 0.05s; }
 .nlsc-btn-primary:hover { background: #2558b5; }
 .nlsc-btn-primary:active { background: #1f4895; transform: scale(0.97); }
 
@@ -43,9 +57,9 @@ const NLSC_STYLES = `
 .nlsc-grip:hover { opacity: 0.85; }
 .nlsc-grip:active { cursor: grabbing; }
 .nlsc-row-header { display: flex; align-items: center; gap: 10px; }
-.nlsc-name { display: flex; flex-direction: column; flex: 1; min-width: 0; word-break: break-word; line-height: 1.25; }
+.nlsc-name { display: flex; flex-direction: column; flex: 1; min-width: 0; word-break: break-word; line-height: 1.35; }
 .nlsc-name-title { font-weight: 600; }
-.nlsc-name-sub { font-size: 0.82em; opacity: 0.65; margin-top: 1px; }
+.nlsc-name-sub { font-size: 13px; opacity: 0.8; margin-top: 2px; }
 
 .nlsc-toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
 .nlsc-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
@@ -66,7 +80,7 @@ const NLSC_STYLES = `
 .nlsc-above-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
 .nlsc-above-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
 
-.nlsc-remove { background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 7px; border-radius: 6px; opacity: 0.55; font-size: 14px; line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
+.nlsc-remove { background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 7px; border-radius: 6px; opacity: 0.55; font-size: 15px; line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
 .nlsc-remove:hover { opacity: 1; background: rgba(255,59,48,0.12); color: #ff3b30; }
 
 .nlsc-slider-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
@@ -74,14 +88,14 @@ const NLSC_STYLES = `
 .nlsc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
 .nlsc-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
 .nlsc-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-.nlsc-value { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; opacity: 0.75; }
+.nlsc-value { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; opacity: 0.82; }
 
 .nlsc-swatch { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(128,128,128,0.4); background: transparent; cursor: pointer; padding: 0; position: relative; transition: transform 0.05s, box-shadow 0.15s; }
 .nlsc-swatch:hover { box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
 .nlsc-swatch:active { transform: scale(0.94); }
 .nlsc-swatch[data-original="true"]::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
 
-.nlsc-popover { position: absolute; right: 10px; top: 38px; z-index: 10; padding: 10px; border-radius: 10px; background: var(--background_default, #fff); border: 1px solid var(--hairline, rgba(128,128,128,0.3)); box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
+.nlsc-popover { position: absolute; right: 10px; top: 42px; z-index: 10; padding: 10px; border-radius: 10px; background: var(--background_default, #fff); border: 1px solid var(--hairline, rgba(128,128,128,0.3)); box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
 .nlsc-popover.open { display: block; }
 .nlsc-popover-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .nlsc-popover-row + .nlsc-popover-row { margin-top: 8px; }
@@ -91,13 +105,32 @@ const NLSC_STYLES = `
 .nlsc-chip.selected { box-shadow: 0 0 0 2px var(--background_default, #fff), 0 0 0 4px #2d6cdf; }
 .nlsc-chip-original { background: transparent; position: relative; }
 .nlsc-chip-original::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
-.nlsc-popover-label { font-size: 11px; opacity: 0.7; margin-right: 4px; }
-.nlsc-color-input { width: 28px; height: 22px; border: 1px solid rgba(128,128,128,0.35); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
+.nlsc-popover-label { font-size: 15px; opacity: 0.85; margin-right: 6px; }
+.nlsc-color-input { width: 32px; height: 24px; border: 1px solid rgba(128,128,128,0.35); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
+
+.nlsc-eyecare-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
+.nlsc-eyecare-group { display: flex; gap: 4px; }
+.nlsc-eyecare-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.nlsc-eyecare-btn:hover { background: rgba(128,128,128,0.12); }
+.nlsc-eyecare-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
+.nlsc-eyecare-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
+.nlsc-eyecare-desc { margin-top: 6px; font-size: 14px; opacity: 0.82; line-height: 1.45; }
+
+.nlsc-lang-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
+.nlsc-lang-group { display: flex; gap: 4px; }
+.nlsc-lang-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.nlsc-lang-btn:hover { background: rgba(128,128,128,0.12); }
+.nlsc-lang-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
+.nlsc-lang-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
 
 [wz-theme="dark"] .nlsc-toggle-slider { background-color: rgba(120,120,128,0.5); }
 [wz-theme="dark"] .nlsc-card { border-color: rgba(255,255,255,0.1); }
 [wz-theme="dark"] .nlsc-popover { background: #1f2024; border-color: rgba(255,255,255,0.12); }
 [wz-theme="dark"] .nlsc-chip.selected { box-shadow: 0 0 0 2px #1f2024, 0 0 0 4px #2d6cdf; }
+[wz-theme="dark"] .nlsc-eyecare-settings { border-top-color: rgba(255,255,255,0.1); }
+[wz-theme="dark"] .nlsc-eyecare-btn { border-color: rgba(255,255,255,0.16); }
+[wz-theme="dark"] .nlsc-lang-settings { border-top-color: rgba(255,255,255,0.1); }
+[wz-theme="dark"] .nlsc-lang-btn { border-color: rgba(255,255,255,0.16); }
 `;
 
 function injectStyles(): void {
@@ -124,13 +157,21 @@ export function renderSidebar(
   callbacks: SidebarCallbacks,
 ): void {
   injectStyles();
-  tabLabel.textContent = "NLSC Overlay";
+  tabLabel.textContent = callbacks.devMode ? "NLSC Overlay [DEV]" : "NLSC Overlay";
   tabPane.classList.add("nlsc-panel");
 
   const heading = document.createElement("h4");
   heading.textContent = callbacks.version
     ? `NLSC Overlay v${callbacks.version}`
     : "NLSC Overlay";
+  let devBadge: HTMLSpanElement | null = null;
+  if (callbacks.devMode) {
+    devBadge = document.createElement("span");
+    devBadge.className = "nlsc-dev-badge";
+    devBadge.textContent = "DEV";
+    heading.appendChild(document.createTextNode(" "));
+    heading.appendChild(devBadge);
+  }
   tabPane.appendChild(heading);
 
   // Catalog picker — placed *above* the layer rows so it's never hidden
@@ -142,18 +183,20 @@ export function renderSidebar(
   select.className = "nlsc-select";
   const placeholderOpt = document.createElement("option");
   placeholderOpt.value = "";
-  placeholderOpt.textContent = "選擇圖層…";
   placeholderOpt.disabled = true;
   placeholderOpt.selected = true;
   select.appendChild(placeholderOpt);
 
   // Tracks <option> nodes by code so we can pull/restore them as layers are added/removed.
   const optionByCode = new Map<string, HTMLOptionElement>();
+  const layerByCode = new Map<string, NlscLayer>();
+  for (const l of defaults) layerByCode.set(l.code, l);
+  for (const l of callbacks.catalog) if (!layerByCode.has(l.code)) layerByCode.set(l.code, l);
 
   const addOption = (layer: NlscLayer): void => {
     const opt = document.createElement("option");
     opt.value = layer.code;
-    opt.textContent = layer.name;
+    opt.textContent = formatLayerOptionText(layer, controller.getLocale());
     select.appendChild(opt);
     optionByCode.set(layer.code, opt);
   };
@@ -167,8 +210,19 @@ export function renderSidebar(
 
   const addBtn = document.createElement("button");
   addBtn.type = "button";
-  addBtn.textContent = "新增";
   addBtn.className = "nlsc-btn-primary";
+
+  const syncTopBarLocale = (locale: ResolvedLocale): void => {
+    const msg = getMessages(locale);
+    if (devBadge) devBadge.title = msg.devModeTitle;
+    placeholderOpt.textContent = msg.selectPlaceholder;
+    addBtn.textContent = msg.addBtn;
+    for (const [code, opt] of Array.from(optionByCode.entries())) {
+      const layer = layerByCode.get(code);
+      if (layer) opt.textContent = formatLayerOptionText(layer, locale);
+    }
+  };
+  syncTopBarLocale(controller.getLocale());
 
   addRow.appendChild(select);
   addRow.appendChild(addBtn);
@@ -181,9 +235,7 @@ export function renderSidebar(
   tabPane.appendChild(layerList);
 
   const rowByCode = new Map<string, HTMLElement>();
-  const layerByCode = new Map<string, NlscLayer>();
-  for (const l of defaults) layerByCode.set(l.code, l);
-  for (const l of callbacks.catalog) if (!layerByCode.has(l.code)) layerByCode.set(l.code, l);
+  const rowRefsByCode = new Map<string, RowRefs>();
 
   // Drag-and-drop on the ⋮⋮ grip. We keep `draggable=false` on rows by default
   // so clicks on the slider / checkbox / color picker never accidentally
@@ -256,11 +308,13 @@ export function renderSidebar(
       callbacks.removeUserLayer(layer.code);
       if (refs.row.parentNode === layerList) layerList.removeChild(refs.row);
       rowByCode.delete(layer.code);
+      rowRefsByCode.delete(layer.code);
       if (!optionByCode.has(layer.code)) addOption(layer);
     });
     wireRowListeners(layer, controller, refs);
     wireDnD(refs.row, refs.grip, layer.code);
     rowByCode.set(layer.code, refs.row);
+    rowRefsByCode.set(layer.code, refs);
     return refs.row;
   };
 
@@ -281,6 +335,13 @@ export function renderSidebar(
     }
   });
 
+  controller.onLanguageChange((locale) => {
+    syncTopBarLocale(locale);
+    for (const refs of Array.from(rowRefsByCode.values())) {
+      refs.updateLocaleUi(locale);
+    }
+  });
+
   addBtn.addEventListener("click", () => {
     const code = select.value;
     if (!code) return;
@@ -297,11 +358,65 @@ export function renderSidebar(
     placeholderOpt.selected = true;
   });
 
+  renderEyeCareSection(tabPane, controller);
+
   if (callbacks.boxControls) {
-    renderFloatBoxSection(tabPane, callbacks.boxControls);
+    renderFloatBoxSection(tabPane, controller, callbacks.boxControls);
   }
 
-  renderTermsLink(tabPane);
+  renderLanguageSection(tabPane, controller);
+
+  renderTermsLink(tabPane, controller);
+}
+
+/**
+ * "護眼模式" settings section: segmented 4-mode selector synced bidirectionally
+ * with the floating box via [[NlscController]].
+ */
+function renderEyeCareSection(tabPane: HTMLElement, controller: NlscController): void {
+  const section = document.createElement("div");
+  section.className = "nlsc-eyecare-settings";
+
+  const heading = document.createElement("h4");
+  section.appendChild(heading);
+
+  const group = document.createElement("div");
+  group.className = "nlsc-eyecare-group";
+  group.setAttribute("role", "group");
+
+  const desc = document.createElement("div");
+  desc.className = "nlsc-eyecare-desc";
+
+  const buttons = EYE_CARE_MODES.map((m) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nlsc-eyecare-btn";
+    btn.dataset.mode = m.id;
+    btn.addEventListener("click", () => controller.setEyeCareMode(m.id));
+    group.appendChild(btn);
+    return btn;
+  });
+
+  const syncUi = (mode: EyeCareMode, locale: ResolvedLocale = controller.getLocale()): void => {
+    const msg = getMessages(locale);
+    heading.textContent = msg.eyeCareHeading;
+    group.setAttribute("aria-label", msg.eyeCareHeading);
+    for (const btn of buttons) {
+      const btnMode = btn.dataset.mode as EyeCareMode;
+      const text = getEyeCareText(btnMode, locale);
+      btn.textContent = text.label;
+      btn.title = text.description;
+      btn.setAttribute("aria-pressed", btnMode === mode ? "true" : "false");
+    }
+    desc.textContent = getEyeCareText(mode, locale).description;
+  };
+  syncUi(controller.getEyeCareMode(), controller.getLocale());
+  controller.onEyeCareChange((mode) => syncUi(mode, controller.getLocale()));
+  controller.onLanguageChange((locale) => syncUi(controller.getEyeCareMode(), locale));
+
+  section.appendChild(group);
+  section.appendChild(desc);
+  tabPane.appendChild(section);
 }
 
 /**
@@ -310,12 +425,15 @@ export function renderSidebar(
  * existing `.nlsc-toggle` pill switch and `.nlsc-slider` / `.nlsc-value`
  * styles, so no new CSS is required.
  */
-function renderFloatBoxSection(tabPane: HTMLElement, boxControls: BoxControls): void {
+function renderFloatBoxSection(
+  tabPane: HTMLElement,
+  controller: NlscController,
+  boxControls: BoxControls,
+): void {
   const section = document.createElement("div");
   section.className = "nlsc-floatbox-settings";
 
   const heading = document.createElement("h4");
-  heading.textContent = "懸浮視窗";
   section.appendChild(heading);
 
   // Enable row: pill toggle + label. Mirrors the per-layer `.nlsc-toggle`.
@@ -324,7 +442,6 @@ function renderFloatBoxSection(tabPane: HTMLElement, boxControls: BoxControls): 
 
   const toggleLabel = document.createElement("label");
   toggleLabel.className = "nlsc-toggle";
-  toggleLabel.title = "顯示／隱藏懸浮視窗";
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
@@ -338,7 +455,6 @@ function renderFloatBoxSection(tabPane: HTMLElement, boxControls: BoxControls): 
 
   const enableText = document.createElement("span");
   enableText.className = "nlsc-name";
-  enableText.textContent = "顯示懸浮視窗";
 
   enableRow.appendChild(toggleLabel);
   enableRow.appendChild(enableText);
@@ -364,12 +480,21 @@ function renderFloatBoxSection(tabPane: HTMLElement, boxControls: BoxControls): 
   slider.max = "100";
   slider.step = "5";
   slider.className = "nlsc-slider";
-  slider.title = "懸浮視窗透明度";
   slider.value = String(Math.round(boxControls.getOpacity() * 100));
 
   const valueLabel = document.createElement("span");
   valueLabel.className = "nlsc-value";
   valueLabel.textContent = `${slider.value}%`;
+
+  const syncFloatBoxLocale = (locale: ResolvedLocale): void => {
+    const msg = getMessages(locale);
+    heading.textContent = msg.floatBoxHeading;
+    toggleLabel.title = msg.floatBoxToggleTitle;
+    enableText.textContent = msg.floatBoxShowLabel;
+    slider.title = msg.floatBoxOpacityTitle;
+  };
+  syncFloatBoxLocale(controller.getLocale());
+  controller.onLanguageChange((locale) => syncFloatBoxLocale(locale));
 
   sliderRow.appendChild(slider);
   sliderRow.appendChild(valueLabel);
@@ -383,6 +508,57 @@ function renderFloatBoxSection(tabPane: HTMLElement, boxControls: BoxControls): 
   tabPane.appendChild(section);
 }
 
+function renderLanguageSection(
+  tabPane: HTMLElement,
+  controller: NlscController,
+): void {
+  const section = document.createElement("div");
+  section.className = "nlsc-lang-settings";
+
+  const heading = document.createElement("h4");
+  section.appendChild(heading);
+
+  const group = document.createElement("div");
+  group.className = "nlsc-lang-group";
+  group.setAttribute("role", "group");
+
+  const buttons = LANGUAGE_PREFS.map((pref) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nlsc-lang-btn";
+    btn.dataset.lang = pref;
+    btn.addEventListener("click", () => controller.setLanguagePref(pref));
+    group.appendChild(btn);
+    return btn;
+  });
+
+  const syncUi = (locale: ResolvedLocale, pref: LanguagePref): void => {
+    const msg = getMessages(locale);
+    heading.textContent = msg.languageHeading;
+    group.setAttribute("aria-label", msg.languageHeading);
+    for (const btn of buttons) {
+      const btnPref = btn.dataset.lang as LanguagePref;
+      btn.setAttribute("aria-pressed", btnPref === pref ? "true" : "false");
+      if (btnPref === "auto") {
+        btn.textContent = msg.langAutoLabel;
+        btn.title = msg.langAutoTitle;
+      } else if (btnPref === "zh-TW") {
+        btn.textContent = msg.langZhTwLabel;
+        btn.title = msg.langZhTwLabel;
+      } else {
+        btn.textContent = msg.langEnLabel;
+        btn.title = msg.langEnLabel;
+      }
+    }
+  };
+
+  syncUi(controller.getLocale(), controller.getLanguagePref());
+  controller.onLanguageChange((locale, pref) => syncUi(locale, pref));
+
+  section.appendChild(group);
+  tabPane.appendChild(section);
+}
+
 interface RowRefs {
   row: HTMLElement;
   grip: HTMLElement;
@@ -391,6 +567,7 @@ interface RowRefs {
   slider: HTMLInputElement;
   valueLabel: HTMLElement;
   updateColorUi: (color: string | null) => void;
+  updateLocaleUi: (locale: ResolvedLocale) => void;
 }
 
 /** High-contrast presets chosen to remain readable over Waze's dark satellite imagery. */
@@ -412,13 +589,17 @@ function renderColorControl(
   layer: NlscLayer,
   state: NlscState,
   controller: NlscController,
-): { swatch: HTMLButtonElement; popover: HTMLElement; updateUi: (color: string | null) => void } {
+): {
+  swatch: HTMLButtonElement;
+  popover: HTMLElement;
+  updateUi: (color: string | null) => void;
+  updateLocaleUi: (locale: ResolvedLocale) => void;
+} {
   const initial = state.color[layer.code] ?? null;
 
   const swatch = document.createElement("button");
   swatch.type = "button";
   swatch.className = "nlsc-swatch";
-  swatch.title = "顏色";
 
   const popover = document.createElement("div");
   popover.className = "nlsc-popover";
@@ -429,7 +610,6 @@ function renderColorControl(
   const originalChip = document.createElement("button");
   originalChip.type = "button";
   originalChip.className = "nlsc-chip nlsc-chip-original";
-  originalChip.title = "原色";
   originalChip.dataset.color = "";
   chipRow.appendChild(originalChip);
 
@@ -450,7 +630,6 @@ function renderColorControl(
   customRow.className = "nlsc-popover-row";
   const customLabel = document.createElement("span");
   customLabel.className = "nlsc-popover-label";
-  customLabel.textContent = "自訂";
   const colorInput = document.createElement("input");
   colorInput.type = "color";
   colorInput.className = "nlsc-color-input";
@@ -458,6 +637,14 @@ function renderColorControl(
   customRow.appendChild(customLabel);
   customRow.appendChild(colorInput);
   popover.appendChild(customRow);
+
+  const updateLocaleUi = (locale: ResolvedLocale): void => {
+    const msg = getMessages(locale);
+    swatch.title = msg.colorTitle;
+    originalChip.title = msg.originalColorTitle;
+    customLabel.textContent = msg.customColorLabel;
+  };
+  updateLocaleUi(controller.getLocale());
 
   const allChips = [originalChip, ...presetChips];
   const updateUi = (color: string | null): void => {
@@ -508,7 +695,7 @@ function renderColorControl(
     if (willOpen) popover.classList.add("open");
   });
 
-  return { swatch, popover, updateUi };
+  return { swatch, popover, updateUi, updateLocaleUi };
 }
 
 function renderLayerRow(
@@ -526,14 +713,12 @@ function renderLayerRow(
   const grip = document.createElement("span");
   grip.className = "nlsc-grip";
   grip.textContent = "⋮⋮";
-  grip.title = "拖曳調整順序";
   headerRow.appendChild(grip);
 
   const nameWrap = document.createElement("div");
   nameWrap.className = "nlsc-name";
 
   const titleLine = document.createElement("span");
-  titleLine.textContent = layer.title;
   titleLine.className = "nlsc-name-title";
 
   const codeFormatLine = document.createElement("span");
@@ -545,7 +730,6 @@ function renderLayerRow(
 
   const toggleLabel = document.createElement("label");
   toggleLabel.className = "nlsc-toggle";
-  toggleLabel.title = "顯示／隱藏";
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
@@ -571,7 +755,6 @@ function renderLayerRow(
   const aboveBtn = document.createElement("button");
   aboveBtn.type = "button";
   aboveBtn.className = "nlsc-above-btn";
-  aboveBtn.title = "置於物件之上";
   const initialAbove = state.aboveCode === layer.code;
   aboveBtn.setAttribute("aria-pressed", initialAbove ? "true" : "false");
   if (!(state.visible[layer.code] ?? false)) aboveBtn.style.display = "none";
@@ -585,11 +768,11 @@ function renderLayerRow(
     "</svg>";
   headerRow.appendChild(aboveBtn);
 
+  let removeBtn: HTMLButtonElement | null = null;
   if (onRemove) {
-    const removeBtn = document.createElement("button");
+    removeBtn = document.createElement("button");
     removeBtn.type = "button";
     removeBtn.textContent = "✕";
-    removeBtn.title = "移除圖層";
     removeBtn.className = "nlsc-remove";
     removeBtn.addEventListener("click", onRemove);
     headerRow.appendChild(removeBtn);
@@ -618,6 +801,19 @@ function renderLayerRow(
   sliderRow.appendChild(valueLabel);
   row.appendChild(sliderRow);
 
+  const updateLocaleUi = (locale: ResolvedLocale): void => {
+    const msg = getMessages(locale);
+    grip.title = msg.dragToReorder;
+    titleLine.textContent = formatLayerTitle(layer, locale);
+    titleLine.title = formatLayerTooltip(layer, locale);
+    toggleLabel.title = msg.showHide;
+    aboveBtn.title = msg.pinAboveTitle;
+    if (removeBtn) removeBtn.title = msg.removeLayerTitle;
+    slider.title = msg.layerOpacityTitle;
+    colorCtl.updateLocaleUi(locale);
+  };
+  updateLocaleUi(controller.getLocale());
+
   checkbox.addEventListener("change", () => {
     controller.setVisible(layer.code, checkbox.checked);
   });
@@ -632,7 +828,16 @@ function renderLayerRow(
     controller.setOpacity(layer.code, Number(slider.value) / 100);
   });
 
-  return { row, grip, checkbox, aboveBtn, slider, valueLabel, updateColorUi: colorCtl.updateUi };
+  return {
+    row,
+    grip,
+    checkbox,
+    aboveBtn,
+    slider,
+    valueLabel,
+    updateColorUi: colorCtl.updateUi,
+    updateLocaleUi,
+  };
 }
 
 function wireRowListeners(

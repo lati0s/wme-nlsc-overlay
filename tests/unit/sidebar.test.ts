@@ -377,3 +377,110 @@ it("does not render the float-box settings section when boxControls is omitted",
 
   expect(tabPane.querySelector(".nlsc-floatbox-settings")).toBeNull();
 });
+
+it("marks tabLabel and heading as DEV when devMode is true and omits when false", () => {
+  const layer = makeLayer("EMAP5", "EMAP5");
+  const makeTestState = (): NlscState => ({
+    visible: {},
+    opacity: {},
+    color: {},
+    aboveCode: null,
+    userLayers: [],
+    removedDefaults: [],
+    layerOrder: ["EMAP5"],
+    floatBox: { enabled: true, opacity: 0.9, x: null, y: null },
+  });
+
+  const devLabel = document.createElement("div");
+  const devPane = document.createElement("div");
+  const devState = makeTestState();
+  renderSidebar(
+    devLabel,
+    devPane,
+    [layer],
+    new NlscController(devState, [
+      { layer, setLayerVisible: vi.fn(), setLayerOpacity: vi.fn(), setLayerColor: vi.fn() },
+    ]),
+    devState,
+    {
+      catalog: [layer],
+      addUserLayer: vi.fn(),
+      removeUserLayer: vi.fn(),
+      version: "0.4.1",
+      devMode: true,
+    },
+  );
+  expect(devLabel.textContent).toBe("NLSC Overlay [DEV]");
+  const devBadge = devPane.querySelector("h4 .nlsc-dev-badge");
+  expect(devBadge?.textContent).toBe("DEV");
+
+  const prodLabel = document.createElement("div");
+  const prodPane = document.createElement("div");
+  const prodState = makeTestState();
+  renderSidebar(
+    prodLabel,
+    prodPane,
+    [layer],
+    new NlscController(prodState, [
+      { layer, setLayerVisible: vi.fn(), setLayerOpacity: vi.fn(), setLayerColor: vi.fn() },
+    ]),
+    prodState,
+    {
+      catalog: [layer],
+      addUserLayer: vi.fn(),
+      removeUserLayer: vi.fn(),
+      version: "0.4.1",
+    },
+  );
+  expect(prodLabel.textContent).toBe("NLSC Overlay");
+  expect(prodPane.querySelector("h4 .nlsc-dev-badge")).toBeNull();
+});
+
+it("renders eye-care mode selector and syncs bidirectionally with controller", () => {
+  const tabLabel = document.createElement("div");
+  const tabPane = document.createElement("div");
+  document.body.appendChild(tabPane);
+
+  const layer = makeLayer("EMAP5", "EMAP5");
+  const setLayerColor = vi.fn();
+  const state: NlscState = {
+    visible: { EMAP5: true },
+    opacity: {},
+    color: {},
+    aboveCode: null,
+    userLayers: [],
+    removedDefaults: [],
+    layerOrder: ["EMAP5"],
+    floatBox: { enabled: true, opacity: 0.9, x: null, y: null },
+    eyeCareMode: "off",
+  };
+  const controller = new NlscController(state, [
+    { layer, setLayerVisible: vi.fn(), setLayerOpacity: vi.fn(), setLayerColor },
+  ]);
+
+  renderSidebar(tabLabel, tabPane, [layer], controller, state, {
+    catalog: [layer],
+    addUserLayer: vi.fn(),
+    removeUserLayer: vi.fn(),
+  });
+
+  const btn = (mode: string) =>
+    tabPane.querySelector(`.nlsc-eyecare-btn[data-mode="${mode}"]`) as HTMLButtonElement;
+  const desc = () => tabPane.querySelector(".nlsc-eyecare-desc")?.textContent;
+
+  expect(btn("off").getAttribute("aria-pressed")).toBe("true");
+  expect(btn("soft-dark").getAttribute("aria-pressed")).toBe("false");
+
+  btn("soft-dark").click();
+  expect(controller.getEyeCareMode()).toBe("soft-dark");
+  expect(state.eyeCareMode).toBe("soft-dark");
+  expect(setLayerColor).toHaveBeenCalledWith(null);
+  expect(btn("soft-dark").getAttribute("aria-pressed")).toBe("true");
+  expect(btn("off").getAttribute("aria-pressed")).toBe("false");
+  expect(desc()).toBe("深炭灰底色，保留水系藍與綠地色相");
+
+  // External change (e.g. from floatbox) updates sidebar UI too.
+  controller.setEyeCareMode("paper");
+  expect(btn("paper").getAttribute("aria-pressed")).toBe("true");
+  expect(btn("soft-dark").getAttribute("aria-pressed")).toBe("false");
+});

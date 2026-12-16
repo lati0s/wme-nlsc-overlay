@@ -1,5 +1,12 @@
 import type { NlscLayer } from "./layers";
 import { saveState, type NlscState } from "./state";
+import { isEyeCareMode, type EyeCareMode } from "./eyecare";
+import {
+  isLanguagePref,
+  resolveLocale,
+  type LanguagePref,
+  type ResolvedLocale,
+} from "./i18n";
 
 export interface LayerBinding {
   layer: NlscLayer;
@@ -14,6 +21,8 @@ export type OpacityListener = (code: string, opacity: number) => void;
 export type ColorListener = (code: string, color: string | null) => void;
 export type AboveListener = (code: string, above: boolean) => void;
 export type OrderListener = (order: readonly string[]) => void;
+export type EyeCareListener = (mode: EyeCareMode) => void;
+export type LanguageListener = (locale: ResolvedLocale, pref: LanguagePref) => void;
 
 /**
  * Single source of truth for layer visibility/opacity/color. Both the sidebar
@@ -27,10 +36,13 @@ export class NlscController {
   private readonly colorListeners: ColorListener[] = [];
   private readonly aboveListeners: AboveListener[] = [];
   private readonly orderListeners: OrderListener[] = [];
+  private readonly eyeCareListeners: EyeCareListener[] = [];
+  private readonly languageListeners: LanguageListener[] = [];
 
   constructor(
     private readonly state: NlscState,
     bindings: readonly LayerBinding[],
+    private detectedLocale?: string | null,
   ) {
     this.byCode = new Map(bindings.map((b) => [b.layer.code, b]));
   }
@@ -103,6 +115,21 @@ export class NlscController {
     return this.state.layerOrder;
   }
 
+  getEyeCareMode(): EyeCareMode {
+    return this.state.eyeCareMode ?? "off";
+  }
+
+  setEyeCareMode(mode: EyeCareMode): void {
+    if (!isEyeCareMode(mode)) return;
+    if (this.getEyeCareMode() === mode) return;
+    this.state.eyeCareMode = mode;
+    for (const b of this.byCode.values()) {
+      b.setLayerColor(this.state.color[b.layer.code] ?? null);
+    }
+    saveState(this.state);
+    for (const fn of this.eyeCareListeners) fn(mode);
+  }
+
   /**
    * Replace the stacking order. Unknown codes (no registered binding) are
    * dropped. No-op if the resulting array matches the current order, which
@@ -134,6 +161,45 @@ export class NlscController {
 
   onOrderChange(handler: OrderListener): void {
     this.orderListeners.push(handler);
+  }
+
+  onEyeCareChange(handler: EyeCareListener): void {
+    this.eyeCareListeners.push(handler);
+  }
+
+  getLanguagePref(): LanguagePref {
+    return this.state.language ?? "auto";
+  }
+
+  getDetectedLocale(): string | null | undefined {
+    return this.detectedLocale;
+  }
+
+  getLocale(): ResolvedLocale {
+    return resolveLocale(this.getLanguagePref(), this.detectedLocale);
+  }
+
+  setLanguagePref(pref: LanguagePref): void {
+    if (!isLanguagePref(pref)) return;
+    if (this.getLanguagePref() === pref) return;
+    this.state.language = pref;
+    saveState(this.state);
+    const resolved = this.getLocale();
+    for (const fn of this.languageListeners) fn(resolved, pref);
+  }
+
+  setDetectedLocale(locale: string | null | undefined): void {
+    const prev = this.getLocale();
+    this.detectedLocale = locale;
+    const next = this.getLocale();
+    if (next !== prev) {
+      const pref = this.getLanguagePref();
+      for (const fn of this.languageListeners) fn(next, pref);
+    }
+  }
+
+  onLanguageChange(handler: LanguageListener): void {
+    this.languageListeners.push(handler);
   }
 }
 

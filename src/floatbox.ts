@@ -1,9 +1,9 @@
 /**
  * The Floating Layer Box — a draggable, partially-transparent in-page panel
- * that lists the currently-visible NLSC layers and gives each a one-click
- * "put on top" control. It is a *second view* over the existing
- * [[NlscController]]: it introduces no new layer logic and reads/writes layer
- * state exclusively through the controller and the shared [[NlscState]].
+ * that lists the registered NLSC layers and gives each a visibility toggle
+ * switch and a one-click "put on top" control. It is a *second view* over the
+ * existing [[NlscController]]: it introduces no new layer logic and reads/writes
+ * layer state exclusively through the controller and the shared [[NlscState]].
  *
  * Mirrors the structure of `sidebar.ts` / `terms.ts`: a module-private style
  * block injected once, a public factory function, and internal helpers.
@@ -17,6 +17,14 @@ import type { NlscLayer } from "./layers";
 import type { NlscState } from "./state";
 import { saveState } from "./state";
 import type { NlscController } from "./controller";
+import { EYE_CARE_MODES, type EyeCareMode } from "./eyecare";
+import {
+  formatLayerTitle,
+  formatLayerTooltip,
+  getEyeCareText,
+  getMessages,
+  type ResolvedLocale,
+} from "./i18n";
 
 export interface FloatingBoxDeps {
   controller: NlscController;
@@ -25,6 +33,8 @@ export interface FloatingBoxDeps {
   getLayer: (code: string) => NlscLayer | undefined;
   /** Where to attach. Defaults to document.body. Injectable for tests. */
   root?: HTMLElement;
+  /** Whether the script is running in local development / test mode. */
+  devMode?: boolean;
 }
 
 /** Imperative handle the settings panel drives. */
@@ -61,13 +71,17 @@ const DEFAULT_Y = 100;
 const ATTACH_RETRY_INTERVAL_MS = 1000;
 const ATTACH_RETRY_DEADLINE_MS = 30_000;
 
-/** Message shown in place of the row list when no layer is currently visible. */
-const EMPTY_MESSAGE = "目前沒有顯示中的圖層";
 
 const NLSC_FLOATBOX_STYLES = `
-.nlsc-floatbox { position: fixed; z-index: 2147483000; min-width: 200px; max-width: 320px; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, #fff); color: inherit; box-shadow: 0 6px 24px rgba(0,0,0,0.28); font-size: 13px; overflow: hidden; }
-.nlsc-floatbox-header { display: flex; align-items: center; gap: 8px; padding: 2px 12px; cursor: move; user-select: none; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); background: rgba(128,128,128,0.08); }
+.nlsc-floatbox { position: fixed; z-index: 2147483000; min-width: 240px; max-width: 360px; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, #fff); color: inherit; box-shadow: 0 6px 24px rgba(0,0,0,0.28); font-size: 15px; overflow: hidden; }
+.nlsc-floatbox-header { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: move; user-select: none; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); background: rgba(128,128,128,0.08); }
 .nlsc-floatbox-title { flex: 1; min-width: 0; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.3; }
+.nlsc-floatbox-eyecare { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.16)); background: rgba(128,128,128,0.04); }
+.nlsc-floatbox-mode { flex: 1; min-width: 0; padding: 4px 6px; border-radius: 5px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; line-height: 1.3; white-space: nowrap; opacity: 0.8; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s; }
+.nlsc-floatbox-mode:hover { opacity: 1; background: rgba(128,128,128,0.12); }
+.nlsc-floatbox-mode.is-active, .nlsc-floatbox-mode[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; opacity: 1; font-weight: 600; }
+.nlsc-floatbox-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(45,108,223,0.35); }
 
 /* Close_Control: a top-right × that hides the box (persisting enabled=false).
    Lives inside the draggable header but is excluded from drag (see wireDrag). */
@@ -77,24 +91,35 @@ const NLSC_FLOATBOX_STYLES = `
 .nlsc-floatbox-close:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
 .nlsc-floatbox-close svg { width: 13px; height: 13px; display: block; pointer-events: none; }
 .nlsc-floatbox-rows { padding: 6px 8px; max-height: 320px; overflow-y: auto; }
-.nlsc-floatbox-empty { padding: 8px 4px; opacity: 0.65; text-align: center; }
-.nlsc-floatbox-row { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: 6px; }
+.nlsc-floatbox-empty { padding: 10px 4px; font-size: 14px; opacity: 0.8; text-align: center; }
+.nlsc-floatbox-row { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
 .nlsc-floatbox-row + .nlsc-floatbox-row { border-top: 1px solid var(--hairline, rgba(128,128,128,0.12)); }
-.nlsc-floatbox-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nlsc-floatbox-row.is-hidden .nlsc-floatbox-label { opacity: 0.55; }
+.nlsc-floatbox-toggle { position: relative; display: inline-block; width: 32px; height: 18px; flex-shrink: 0; cursor: pointer; }
+.nlsc-floatbox-toggle input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+.nlsc-floatbox-slider { position: absolute; inset: 0; background-color: rgba(120,120,128,0.32); border-radius: 18px; transition: background-color 0.2s; }
+.nlsc-floatbox-slider::before { content: ""; position: absolute; height: 14px; width: 14px; left: 2px; top: 2px; background-color: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.nlsc-floatbox-toggle input:checked + .nlsc-floatbox-slider { background-color: #34c759; }
+.nlsc-floatbox-toggle input:checked + .nlsc-floatbox-slider::before { transform: translateX(14px); }
+.nlsc-floatbox-toggle input:focus-visible + .nlsc-floatbox-slider { box-shadow: 0 0 0 3px rgba(52,199,89,0.35); }
+.nlsc-floatbox-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; user-select: none; }
 
 /* On_Top_Control: mirrors the sidebar's .nlsc-above-btn "bring to front" glyph.
    Muted by default; orange + opaque when this layer holds the above slot. The
    active look is keyed on both .is-active and aria-pressed="true" so either
-   stays visually correct. */
+   stays visually correct. Hidden in-place while the layer itself is off. */
 .nlsc-floatbox-top { flex-shrink: 0; width: 26px; height: 22px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.35); background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.05s; }
 .nlsc-floatbox-top:hover { opacity: 1; }
 .nlsc-floatbox-top:active { transform: scale(0.94); }
 .nlsc-floatbox-top.is-active, .nlsc-floatbox-top[aria-pressed="true"] { background: #ff9500; border-color: #ff9500; color: #fff; opacity: 1; }
 .nlsc-floatbox-top:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
+.nlsc-floatbox-top:disabled { visibility: hidden; pointer-events: none; }
 .nlsc-floatbox-top svg { width: 14px; height: 14px; display: block; pointer-events: none; }
 
 [wz-theme="dark"] .nlsc-floatbox { background: #1f2024; border-color: rgba(255,255,255,0.12); }
 [wz-theme="dark"] .nlsc-floatbox-header { border-bottom-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); }
+[wz-theme="dark"] .nlsc-floatbox-eyecare { border-bottom-color: rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); }
+[wz-theme="dark"] .nlsc-floatbox-slider { background-color: rgba(120,120,128,0.5); }
 `;
 
 /**
@@ -147,11 +172,21 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   // Structural anchors the later tasks build on (row rendering / drag).
   let headerEl: HTMLElement | null = null;
   let rowsEl: HTMLElement | null = null;
+  let devBadgeEl: HTMLSpanElement | null = null;
+  let closeBtnEl: HTMLButtonElement | null = null;
+  let eyeCareBarEl: HTMLElement | null = null;
+  let eyeCareBtns: HTMLButtonElement[] = [];
   // Deferred-attach interval handle, active only while document.body is absent.
   let attachTimer: ReturnType<typeof setInterval> | null = null;
   // Enabled-state subscribers (e.g. the sidebar toggle), notified on every
   // transition so the views stay in sync when the box closes via its × button.
   const enabledListeners = new Set<(enabled: boolean) => void>();
+  // Per-row element refs for O(1) in-place updates on visibility/above
+  // changes, preserving CSS toggle transitions and preventing dropped clicks.
+  const rowRefsByCode = new Map<
+    string,
+    { row: HTMLElement; checkbox: HTMLInputElement; topBtn: HTMLButtonElement }
+  >();
 
   // Drag state. `dragging` gates pointermove/up so a stray move (or a move
   // after the pointer was released) is ignored. The offset is the distance from
@@ -181,27 +216,57 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     title.textContent = "NLSC Overlay";
     header.appendChild(title);
 
+    if (deps.devMode) {
+      const devBadge = document.createElement("span");
+      devBadge.className = "nlsc-floatbox-dev";
+      devBadge.textContent = "DEV";
+      header.appendChild(devBadge);
+      devBadgeEl = devBadge;
+    } else {
+      devBadgeEl = null;
+    }
+
     // Close_Control: hides the box (enabled=false). Reopened from the sidebar's
     // "顯示懸浮視窗" toggle, which mirrors this via onEnabledChange.
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "nlsc-floatbox-close";
-    closeBtn.title = "關閉懸浮視窗";
-    closeBtn.setAttribute("aria-label", "關閉懸浮視窗");
     closeBtn.innerHTML = CLOSE_GLYPH_SVG;
     closeBtn.addEventListener("click", () => setEnabled(false));
     header.appendChild(closeBtn);
+    closeBtnEl = closeBtn;
+
+    const eyeCareBar = document.createElement("div");
+    eyeCareBar.className = "nlsc-floatbox-eyecare";
+    eyeCareBar.setAttribute("role", "group");
+    eyeCareBtns = EYE_CARE_MODES.map((m) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "nlsc-floatbox-mode";
+      btn.dataset.mode = m.id;
+      btn.setAttribute("aria-pressed", "false");
+      btn.addEventListener("click", () => controller.setEyeCareMode(m.id));
+      eyeCareBar.appendChild(btn);
+      return btn;
+    });
+    eyeCareBarEl = eyeCareBar;
 
     // Row container; populated by renderRows() in task 4.1.
     const rows = document.createElement("div");
     rows.className = "nlsc-floatbox-rows";
 
     el.appendChild(header);
+    el.appendChild(eyeCareBar);
     el.appendChild(rows);
 
     headerEl = header;
     rowsEl = rows;
+    updateStaticLocaleUi(controller.getLocale());
     wireDrag(header);
+    // Keep rapid toggle clicks or scroll gestures over the floating box from
+    // triggering double-click zoom / wheel zoom on WME's map underneath.
+    el.addEventListener("dblclick", (e) => e.stopPropagation());
+    el.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
     return el;
   }
 
@@ -334,21 +399,18 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   }
 
   /**
-   * Rebuild the visible-layer list. The box is a stateless view: every call
-   * reads the live `state` + `getOrder()` rather than caching, so a full
-   * rebuild (the list is at most a handful of rows) keeps the logic trivial
-   * and free of per-row listener bookkeeping. Task 5 calls this from the
-   * controller's onVisibleChange / onAboveChange / onOrderChange subscriptions.
+   * Rebuild the layer list on structural changes (mount or order/add/remove).
+   * Visibility and above-slot updates use [[updateRowVisible]] / [[updateRowAbove]]
+   * to mutate existing row nodes in-place without interrupting transitions.
    */
   function renderRows(): void {
     if (!rowsEl) return;
     rowsEl.textContent = "";
+    rowRefsByCode.clear();
 
-    // List = visible layers, in getOrder() order. Catalog misses (no display
-    // metadata to render a name) are skipped (Req 2.1, 2.2).
-    const codes = controller
-      .getOrder()
-      .filter((code) => state.visible[code]);
+    // List = all registered layers in getOrder() order. Catalog misses (no
+    // display metadata to render a name) are skipped.
+    const codes = controller.getOrder();
 
     let rendered = 0;
     for (const code of codes) {
@@ -358,51 +420,119 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
       rendered++;
     }
 
-    // Empty state: no visible layer resolved to a row (Req 2.9).
+    // Empty state: no registered layer resolved to a row.
     if (rendered === 0) {
       const empty = document.createElement("div");
       empty.className = "nlsc-floatbox-empty";
-      empty.textContent = EMPTY_MESSAGE;
+      empty.textContent = getMessages(controller.getLocale()).floatBoxEmpty;
       rowsEl.appendChild(empty);
     }
   }
 
   /**
-   * Build a single row: the layer's title plus one On_Top_Control. The control
-   * reflects whether this layer holds the above slot via `aria-pressed` and an
-   * `is-active` class (Req 2.3, 2.6). Because rows are always rebuilt from the
-   * live `state.aboveCode`, at most one control is ever active (Req 2.7).
+   * Build a single row: visibility pill toggle, layer title, and one
+   * On_Top_Control. Clicking the row label/padding also toggles visibility,
+   * while clicking On_Top_Control only toggles the above slot.
    */
   function buildRow(code: string, layer: NlscLayer): HTMLElement {
+    const locale = controller.getLocale();
+    const msg = getMessages(locale);
+    const layerTitle = formatLayerTitle(layer, locale);
+    const visible = Boolean(state.visible[code]);
     const row = document.createElement("div");
-    row.className = "nlsc-floatbox-row";
+    row.className = visible ? "nlsc-floatbox-row" : "nlsc-floatbox-row is-hidden";
+
+    const toggleLabel = document.createElement("label");
+    toggleLabel.className = "nlsc-floatbox-toggle";
+    toggleLabel.title = msg.showHide;
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "nlsc-floatbox-checkbox";
+    checkbox.checked = visible;
+    checkbox.setAttribute("aria-label", msg.showHideLayer(layerTitle));
+    checkbox.addEventListener("change", () => {
+      controller.setVisible(code, checkbox.checked);
+    });
+
+    const toggleSlider = document.createElement("span");
+    toggleSlider.className = "nlsc-floatbox-slider";
+
+    toggleLabel.appendChild(checkbox);
+    toggleLabel.appendChild(toggleSlider);
+    row.appendChild(toggleLabel);
 
     const label = document.createElement("span");
     label.className = "nlsc-floatbox-label";
-    label.textContent = layer.title;
-    label.title = layer.title;
+    label.textContent = layerTitle;
+    label.title = formatLayerTooltip(layer, locale);
     row.appendChild(label);
 
     const active = state.aboveCode === code;
     const topBtn = document.createElement("button");
     topBtn.type = "button";
     topBtn.className = active ? "nlsc-floatbox-top is-active" : "nlsc-floatbox-top";
-    topBtn.title = "置於物件之上";
+    topBtn.title = msg.pinAboveTitle;
     topBtn.setAttribute("aria-pressed", active ? "true" : "false");
+    topBtn.disabled = !visible;
     topBtn.innerHTML = ABOVE_GLYPH_SVG;
 
     topBtn.addEventListener("click", () => {
-      // Defensive guard: ignore activations targeting a layer that is no longer
-      // visible — leave the above slot and the list unchanged (Req 2.10).
+      // Defensive guard: ignore activations targeting a hidden layer.
       if (!state.visible[code]) return;
-      // Toggle: pin when this layer isn't the pinned one, release when it is.
-      // The controller's radio logic demotes any previously-pinned layer; the
-      // box repaints purely off onAboveChange (Req 2.4, 2.5).
       controller.setAbove(code, state.aboveCode !== code);
     });
 
+    row.addEventListener("click", (e) => {
+      const target = e.target as Node | null;
+      if (target && (toggleLabel.contains(target) || topBtn.contains(target))) return;
+      controller.setVisible(code, !Boolean(state.visible[code]));
+    });
+
     row.appendChild(topBtn);
+    rowRefsByCode.set(code, { row, checkbox, topBtn });
     return row;
+  }
+
+  function updateRowVisible(code: string, visible: boolean): void {
+    const refs = rowRefsByCode.get(code);
+    if (!refs) return;
+    refs.checkbox.checked = visible;
+    refs.row.classList.toggle("is-hidden", !visible);
+    refs.topBtn.disabled = !visible;
+  }
+
+  function updateRowAbove(code: string, above: boolean): void {
+    const refs = rowRefsByCode.get(code);
+    if (!refs) return;
+    refs.topBtn.classList.toggle("is-active", above);
+    refs.topBtn.setAttribute("aria-pressed", above ? "true" : "false");
+  }
+
+  function updateStaticLocaleUi(locale: ResolvedLocale): void {
+    const msg = getMessages(locale);
+    if (devBadgeEl) devBadgeEl.title = msg.devModeTitle;
+    if (closeBtnEl) {
+      closeBtnEl.title = msg.floatBoxCloseTitle;
+      closeBtnEl.setAttribute("aria-label", msg.floatBoxCloseTitle);
+    }
+    if (eyeCareBarEl) {
+      eyeCareBarEl.setAttribute("aria-label", msg.eyeCareHeading);
+    }
+    for (const btn of eyeCareBtns) {
+      const mode = btn.dataset.mode as EyeCareMode;
+      const text = getEyeCareText(mode, locale);
+      btn.textContent = text.label;
+      btn.title = `${text.label} — ${text.description}`;
+    }
+  }
+
+  function updateEyeCareUi(mode: EyeCareMode): void {
+    for (const btn of eyeCareBtns) {
+      const active = btn.dataset.mode === mode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    }
   }
 
   /**
@@ -417,6 +547,8 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     if (element!.parentNode !== target) target.appendChild(element!);
     applyOpacity();
     applyPosition();
+    updateStaticLocaleUi(controller.getLocale());
+    updateEyeCareUi(controller.getEyeCareMode());
     renderRows();
     return true;
   }
@@ -487,25 +619,29 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     stopRetry();
     unmount();
     enabledListeners.clear();
+    rowRefsByCode.clear();
+    eyeCareBtns = [];
+    devBadgeEl = null;
+    closeBtnEl = null;
+    eyeCareBarEl = null;
     element = null;
     headerEl = null;
     rowsEl = null;
   }
 
   // Live sync (Req 8): the box and the sidebar are peer views over the same
-  // controller, so every change broadcasts to both regardless of origin. A full
-  // renderRows() rebuild keeps each view honest:
-  //   • onVisibleChange — add/remove rows as layers show/hide (Req 8.1, 8.2),
-  //     and restore the pinned row's active look when a hidden pinned layer
-  //     reappears (Req 8.5, 8.6).
-  //   • onAboveChange   — repaint active/inactive controls; a pin from either
-  //     view is mirrored in the other (Req 8.3, 8.4).
-  //   • onOrderChange   — keep row order matching getOrder() (Req 2.1).
-  // These fire whether or not the box is mounted; renderRows() no-ops when the
-  // row container is absent, so an unmounted box stays inert.
-  controller.onVisibleChange(() => renderRows());
-  controller.onAboveChange(() => renderRows());
+  // controller, so every change broadcasts to both regardless of origin.
+  // Visibility and above-slot updates mutate existing row nodes in-place so
+  // CSS transitions and pointer interactions aren't interrupted; order changes
+  // rebuild the row list.
+  controller.onVisibleChange((code, visible) => updateRowVisible(code, visible));
+  controller.onAboveChange((code, above) => updateRowAbove(code, above));
   controller.onOrderChange(() => renderRows());
+  controller.onEyeCareChange((mode) => updateEyeCareUi(mode));
+  controller.onLanguageChange((locale) => {
+    updateStaticLocaleUi(locale);
+    renderRows();
+  });
 
   // Mount immediately when enabled so the box appears without opening the
   // settings panel (Req 1.4). If document.body isn't ready, defer with retry.

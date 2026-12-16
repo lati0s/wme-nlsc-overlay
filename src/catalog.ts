@@ -1,4 +1,4 @@
-import { NLSC_ATTRIBUTION, type NlscLayer } from "./layers";
+import { NLSC_ATTRIBUTION, NLSC_MAX_ZOOM_BY_CODE, type NlscLayer } from "./layers";
 
 const CAPABILITIES_URL = "https://wmts.nlsc.gov.tw/wmts/1.0.0/WMTSCapabilities.xml";
 
@@ -76,7 +76,7 @@ export function parseCapabilities(xml: string): NlscLayer[] {
       format,
       name: `${code} · ${format} · ${title}`,
       minZoom: 0,
-      maxZoom: resolveMaxZoom(el, matrixSetMax),
+      maxZoom: resolveMaxZoom(code, el, matrixSetMax),
       attribution: NLSC_ATTRIBUTION,
       defaultOpacity: 0.7,
     });
@@ -103,14 +103,27 @@ function indexTileMatrixSets(doc: Document): Map<string, number> {
   return out;
 }
 
-// Resolve a layer's effective max zoom, preferring per-layer limits over the
-// referenced matrix set's intrinsic max. Returns FALLBACK_MAX_ZOOM if neither
-// source is available.
+// Resolve a layer's effective max zoom, preferring the GoogleMapsCompatible
+// link (which is what our OL XYZ URL template requests) and preferring explicit
+// per-layer limits over the referenced matrix set's intrinsic max. When a layer
+// only inherits the shared matrix set's max (no explicit limits), clamp to any
+// known per-layer native limit from `NLSC_MAX_ZOOM_BY_CODE`.
 function resolveMaxZoom(
+  code: string,
   layerEl: Element,
   matrixSetMax: ReadonlyMap<string, number>,
 ): number {
-  for (const link of directChildren(layerEl, "TileMatrixSetLink")) {
+  const links = directChildren(layerEl, "TileMatrixSetLink");
+  const prioritized = [
+    ...links.filter(
+      (link) => directChildText(link, "TileMatrixSet") === "GoogleMapsCompatible",
+    ),
+    ...links.filter(
+      (link) => directChildText(link, "TileMatrixSet") !== "GoogleMapsCompatible",
+    ),
+  ];
+  const knownCap = NLSC_MAX_ZOOM_BY_CODE[code];
+  for (const link of prioritized) {
     const limits = directChildren(link, "TileMatrixSetLimits")[0];
     if (limits) {
       let max = -1;
@@ -123,10 +136,14 @@ function resolveMaxZoom(
     const setRef = directChildText(link, "TileMatrixSet");
     if (setRef) {
       const setMax = matrixSetMax.get(setRef);
-      if (setMax !== undefined) return setMax;
+      if (setMax !== undefined) {
+        return knownCap !== undefined ? Math.min(setMax, knownCap) : setMax;
+      }
     }
   }
-  return FALLBACK_MAX_ZOOM;
+  return knownCap !== undefined
+    ? Math.min(FALLBACK_MAX_ZOOM, knownCap)
+    : FALLBACK_MAX_ZOOM;
 }
 
 // Accept both bare numeric identifiers ("19") and prefixed forms commonly

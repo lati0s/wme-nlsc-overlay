@@ -1,3 +1,6 @@
+import { isEyeCareMode, type EyeCareMode } from "./eyecare";
+import { isLanguagePref, type LanguagePref } from "./i18n";
+
 /**
  * Persisted preferences for the floating layer box — the draggable in-page
  * overlay that lists visible layers and provides a per-layer "put on top"
@@ -51,6 +54,10 @@ export interface NlscState {
   layerOrder: string[];
   /** Floating layer box preferences (enabled flag, opacity, last position). */
   floatBox: FloatBoxState;
+  /** Global eye-care filter mode applied across non-tinted NLSC layers. */
+  eyeCareMode?: EyeCareMode;
+  /** UI language preference ("auto" follows WME's active locale). */
+  language?: LanguagePref;
 }
 
 const STORAGE_KEY = "wme-nlsc-overlay:state";
@@ -91,6 +98,8 @@ function emptyState(): NlscState {
     aboveCode: null,
     layerOrder: [],
     floatBox: defaultFloatBox(),
+    eyeCareMode: "off",
+    language: "auto",
   };
 }
 
@@ -155,6 +164,8 @@ export function loadState(): NlscState {
           : [],
       layerOrder,
       floatBox: parseFloatBox(parsed?.floatBox),
+      eyeCareMode: isEyeCareMode(parsed?.eyeCareMode) ? parsed.eyeCareMode : "off",
+      language: isLanguagePref(parsed?.language) ? parsed.language : "auto",
     };
   } catch {
     return emptyState();

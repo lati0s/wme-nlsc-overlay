@@ -5,8 +5,12 @@ import { loadState, saveState } from "./state";
 import { renderSidebar } from "./sidebar";
 import { createFloatingBox } from "./floatbox";
 import { NlscController, type LayerBinding } from "./controller";
-import { filterForColor } from "./tint";
+import { syncEyeCareStyles } from "./eyecare";
 import { restackLayers } from "./restack";
+import { isAllowedWmeHost } from "./host";
+import { detectDevMode, type GmInfoLike } from "./dev";
+import { detectWmeLocale } from "./i18n";
+import { buildLayerResolutionConfig } from "./resolutions";
 
 /**
  * WME NLSC Overlay — Entry point
@@ -24,15 +28,24 @@ const SCRIPT_NAME = "WME NLSC Overlay";
 // without any runtime dependency on GM_info (which isn't reliably exposed
 // when the script declares @grant).
 declare const __SCRIPT_VERSION__: string;
+declare const __SCRIPT_DEV__: boolean;
+declare const GM_info: GmInfoLike | undefined;
 const SCRIPT_VERSION =
   typeof __SCRIPT_VERSION__ === "string" ? __SCRIPT_VERSION__ : "";
 
 (async () => {
   // WME SDK is never in nested frames; bail to avoid noise.
   if (window.top !== window.self) return;
-  if (window.location.hostname !== "www.waze.com") return;
+  if (!isAllowedWmeHost(window.location.hostname)) return;
 
-  console.log(`[${SCRIPT_ID}] loaded`);
+  const uw: any = (window as any).unsafeWindow ?? window;
+  const isDev = detectDevMode({
+    buildDev: typeof __SCRIPT_DEV__ === "boolean" ? __SCRIPT_DEV__ : false,
+    gmInfo: typeof GM_info === "object" && GM_info !== null ? GM_info : undefined,
+    pageWindow: uw,
+  });
+
+  console.log(`[${SCRIPT_ID}] loaded${isDev ? " (dev mode)" : ""}`);
 
   // Under Tampermonkey, `window` is a sandboxed proxy and the WME globals
   // (`SDK_INITIALIZED`, `getWmeSdk`, `OL`, `W`) only live on the real page
@@ -41,7 +54,6 @@ const SCRIPT_VERSION =
   // script awaits `undefined` (resolves to `undefined`), then `getWmeSdk`
   // is `undefined` and the script throws before reaching `registerScriptTab`
   // — the userscript silently fails to add its tab.
-  const uw: any = (window as any).unsafeWindow ?? window;
 
   await uw.SDK_INITIALIZED;
   const sdk = uw.getWmeSdk({ scriptId: SCRIPT_ID, scriptName: SCRIPT_NAME });
@@ -60,35 +72,31 @@ const SCRIPT_VERSION =
 
   const state = loadState();
 
-  // Web-mercator ground resolution (m/pixel) at z=0 for 256px tiles. This is
-  // the OL 2.x spherical-mercator default and matches NLSC's GoogleMapsCompatible
-  // ScaleDenominator at z=0 (≈ 559082264 * 0.00028 m).
-  const WEB_MERCATOR_RES_Z0 = 156543.0339280410;
-  // OL 2.x XYZ keys `serverResolutions[i]` to OL zoom `i` (0-based) and fills
-  // the URL's `${z}` placeholder with that same index. So the array must always
-  // start at z=0 — if we started at `minZoom`, OL would render the server's
-  // z=minZoom tile at OL zoom 0 and request URL `…/0/y/x`, scrambling tiles.
-  const buildServerResolutions = (maxZoom: number): number[] => {
-    const out: number[] = [];
-    for (let z = 0; z <= maxZoom; z++) {
-      out.push(WEB_MERCATOR_RES_Z0 / Math.pow(2, z));
-    }
-    return out;
+  // Per-tile filters are injected via `<style id="nlsc-eyecare-styles">`
+  // targeting individual 256x256 NLSC `<img>` nodes rather than `tileLayer.div`
+  // so Chromium never allocates oversized filter textures when OL2 pans
+  // `layerContainerDiv`, and clears any leftover container-level filter.
+  const activeLayerColors = new Map<string, string | null>();
+  const refreshFilterStyles = (): void => {
+    syncEyeCareStyles(state.eyeCareMode ?? "off", activeLayerColors);
   };
 
-  // OL 2.x layers create `this.div` during initialize, so `.div` is available
-  // immediately after construction — we can apply the SVG tint filter before
-  // the layer is even added to the map.
   const applyFilter = (tileLayer: any, code: string, color: string | null): void => {
-    const div = tileLayer.div as HTMLElement | undefined;
-    if (!div) return;
-    div.style.filter = filterForColor(code, color);
+    const div = tileLayer?.div as HTMLElement | undefined;
+    if (div && div.style.filter) {
+      div.style.filter = "";
+    }
+    activeLayerColors.set(code, color);
+    refreshFilterStyles();
   };
 
   // OL tile layers indexed by NLSC code so the restacker can look them up
   // without scanning olMap.layers. Defaults + user-added entries both register
   // here via createTileLayer.
   const tileLayersByCode = new Map<string, any>();
+  const activatedLayers = new Set<string>();
+  const pendingVisTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let syncingCheckbox = false;
 
   // Re-stack every NLSC overlay around the editor band (algorithm lives in
   // ./restack so it can be unit-tested). Called at startup, on order changes,
@@ -119,23 +127,75 @@ const SCRIPT_VERSION =
       opacity,
       visibility: visible,
       attribution: layer.attribution,
-      // `serverResolutions` lists the resolutions the server actually publishes.
-      // When WME's map zooms past the layer's real cap, OL clamps to the highest
-      // server resolution and upscales that tile, avoiding 404s on non-existent
-      // deeper zoom levels. `transitionEffect: 'resize'` smooths the upscale.
-      serverResolutions: buildServerResolutions(layer.maxZoom),
-      transitionEffect: "resize",
+      // Extend client resolutions to WME's zoom 22 while capping `serverResolutions`
+      // at the server's published `maxZoom` so OL2 upscales z=19 tiles at z=20..22
+      // without dropping out of range or issuing 404s.
+      ...buildLayerResolutionConfig(layer.maxZoom),
     });
     tileLayer.nlscCode = layer.code;
     olMap.addLayer(tileLayer);
     tileLayersByCode.set(layer.code, tileLayer);
+    if (visible) activatedLayers.add(layer.code);
     applyFilter(tileLayer, layer.code, color);
     return tileLayer;
   };
 
+  // Track which checkbox names we successfully registered with the SDK, so
+  // remove/setChecked calls don't blow up on names the SDK never accepted.
+  const registeredCheckboxes = new Set<string>();
+  const safeAddCheckbox = (name: string, isChecked: boolean): void => {
+    try {
+      sdk.LayerSwitcher.addLayerCheckbox({ name, isChecked });
+      registeredCheckboxes.add(name);
+    } catch (err) {
+      // Most common cause: InvalidStateError on a duplicate name. The sidebar
+      // row is the primary UI surface, so we keep going rather than aborting.
+      console.warn(`[${SCRIPT_ID}] addLayerCheckbox(${name}) failed`, err);
+    }
+  };
+
+  // Instant visual toggle before paint, followed by coalesced async commit
+  // of OpenLayers tile loading and WME LayerSwitcher sync so rapid clicks in
+  // the floating box / sidebar never block on synchronous map/UI redraws.
+  const scheduleLayerVisibilityCommit = (
+    layer: NlscLayer,
+    tileLayer: any,
+    visible: boolean,
+  ): void => {
+    const div = tileLayer.div as HTMLElement | undefined;
+    if (div) {
+      if (!visible) {
+        div.style.display = "none";
+      } else if (activatedLayers.has(layer.code)) {
+        div.style.display = "";
+      }
+    }
+    if (pendingVisTimers.has(layer.code)) return;
+    const timer = setTimeout(() => {
+      pendingVisTimers.delete(layer.code);
+      if (tileLayersByCode.get(layer.code) !== tileLayer) return;
+      const want = Boolean(state.visible[layer.code]);
+      if (want) activatedLayers.add(layer.code);
+      tileLayer.setVisibility(want);
+      if (registeredCheckboxes.has(layer.name)) {
+        syncingCheckbox = true;
+        try {
+          if (sdk.LayerSwitcher.isLayerCheckboxChecked?.({ name: layer.name }) !== want) {
+            sdk.LayerSwitcher.setLayerCheckboxChecked({ name: layer.name, isChecked: want });
+          }
+        } catch {
+          // checkbox may have been removed; ignore.
+        } finally {
+          syncingCheckbox = false;
+        }
+      }
+    }, 0);
+    pendingVisTimers.set(layer.code, timer);
+  };
+
   const bindingFor = (layer: NlscLayer, tileLayer: any): LayerBinding => ({
     layer,
-    setLayerVisible: (v) => tileLayer.setVisibility(v),
+    setLayerVisible: (v) => scheduleLayerVisibilityCommit(layer, tileLayer, v),
     setLayerOpacity: (o) => tileLayer.setOpacity(o),
     setLayerColor: (c) => applyFilter(tileLayer, layer.code, c),
   });
@@ -157,24 +217,22 @@ const SCRIPT_VERSION =
   (uw as any).__nlscLayers = defaultEntries;
   console.log(`[${SCRIPT_ID}] registered ${defaultEntries.length} default NLSC tile layers`);
 
+  const detectedLocale = detectWmeLocale(sdk, uw);
   const controller = new NlscController(
     state,
     defaultEntries.map(({ layer, tileLayer }) => bindingFor(layer, tileLayer)),
+    detectedLocale,
   );
-
-  // Track which checkbox names we successfully registered with the SDK, so
-  // remove/setChecked calls don't blow up on names the SDK never accepted.
-  const registeredCheckboxes = new Set<string>();
-  const safeAddCheckbox = (name: string, isChecked: boolean): void => {
-    try {
-      sdk.LayerSwitcher.addLayerCheckbox({ name, isChecked });
-      registeredCheckboxes.add(name);
-    } catch (err) {
-      // Most common cause: InvalidStateError on a duplicate name. The sidebar
-      // row is the primary UI surface, so we keep going rather than aborting.
-      console.warn(`[${SCRIPT_ID}] addLayerCheckbox(${name}) failed`, err);
-    }
-  };
+  try {
+    sdk.Events.on({
+      eventName: "wme-user-settings-changed",
+      eventHandler: () => controller.setDetectedLocale(detectWmeLocale(sdk, uw)),
+    });
+  } catch {
+    // Settings events may be omitted by mock SDK stubs.
+  }
+  refreshFilterStyles();
+  controller.onEyeCareChange(() => refreshFilterStyles());
 
   for (const { layer } of defaultEntries) {
     safeAddCheckbox(layer.name, state.visible[layer.code] ?? false);
@@ -202,17 +260,15 @@ const SCRIPT_VERSION =
   // for both seed defaults and catalog layers. User layers added at runtime via
   // addUserLayer are catalog layers and so are already present in this map.
   const layerByCode = new Map<string, NlscLayer>();
-  for (const l of NLSC_LAYERS) layerByCode.set(l.code, l);
-  for (const l of catalog) if (!layerByCode.has(l.code)) layerByCode.set(l.code, l);
-
-  // Construct the floating layer box. It mounts immediately when
-  // state.floatBox.enabled is true (with a deferred-attach retry if
-  // document.body isn't ready yet), so no explicit mount call is needed.
-  const box = createFloatingBox({
-    controller,
-    state,
-    getLayer: (code) => layerByCode.get(code),
-  });
+  const layerByName = new Map<string, NlscLayer>();
+  for (const l of NLSC_LAYERS) {
+    layerByCode.set(l.code, l);
+    layerByName.set(l.name, l);
+  }
+  for (const l of catalog) {
+    if (!layerByCode.has(l.code)) layerByCode.set(l.code, l);
+    if (!layerByName.has(l.name)) layerByName.set(l.name, l);
+  }
 
   const registerCatalogLayer = (
     layer: NlscLayer,
@@ -235,27 +291,29 @@ const SCRIPT_VERSION =
     registerCatalogLayer(layer, visible, opacity, color);
   }
 
-  // Resolve a layer (default or catalog) by checkbox name / code for bidirectional sync.
-  const allKnownLayers = (): readonly NlscLayer[] => [...NLSC_LAYERS, ...catalog];
-
   sdk.Events.on({
     eventName: "wme-layer-checkbox-toggled",
-    eventHandler: ({ checked, name }) => {
-      const layer = allKnownLayers().find((l) => l.name === name);
+    eventHandler: ({ checked, name }: { checked: boolean; name: string }) => {
+      if (syncingCheckbox) return;
+      const layer = layerByName.get(name);
       if (!layer) return;
       controller.setVisible(layer.code, checked);
     },
   });
 
-  controller.onVisibleChange((code, visible) => {
-    const layer = allKnownLayers().find((l) => l.code === code);
-    if (!layer || !registeredCheckboxes.has(layer.name)) return;
+  // Re-entry guard: every `setLayerIndex` call we make inside restackAll
+  // fires a `changelayer` event, which we also subscribe to below. Without
+  // this flag we'd loop forever as soon as the first restack runs.
+  let restacking = false;
+  const guardedRestack = (): void => {
+    if (restacking) return;
+    restacking = true;
     try {
-      sdk.LayerSwitcher.setLayerCheckboxChecked({ name: layer.name, isChecked: visible });
-    } catch {
-      // checkbox may have been removed; ignore.
+      restackAll();
+    } finally {
+      restacking = false;
     }
-  });
+  };
 
   const seedDefaultCodes = new Set(NLSC_LAYERS.map((l) => l.code));
 
@@ -276,16 +334,23 @@ const SCRIPT_VERSION =
     }
     state.visible[code] = visible;
     state.opacity[code] = opacity;
-    // New layers slot in at the top of the stack (sidebar top).
-    state.layerOrder = [code, ...state.layerOrder.filter((c) => c !== code)];
+    // New layers slot in at the top of the stack (sidebar + floatbox top).
+    // Route through controller.setOrder so peer views (floatbox) repaint too.
+    controller.setOrder([code, ...state.layerOrder.filter((c) => c !== code)]);
     saveState(state);
-    restackAll();
+    guardedRestack();
     return layer;
   };
 
   const removeUserLayer = (code: string): void => {
     const tileLayer = tileLayersByCode.get(code);
     if (!tileLayer) return;
+    const pendingTimer = pendingVisTimers.get(code);
+    if (pendingTimer !== undefined) {
+      clearTimeout(pendingTimer);
+      pendingVisTimers.delete(code);
+    }
+    activatedLayers.delete(code);
     olMap.removeLayer(tileLayer);
     tileLayersByCode.delete(code);
     const layer =
@@ -299,18 +364,24 @@ const SCRIPT_VERSION =
       }
       registeredCheckboxes.delete(layer.name);
     }
+    if (state.aboveCode === code) {
+      controller.setAbove(code, false);
+    }
     controller.removeBinding(code);
     state.userLayers = state.userLayers.filter((c) => c !== code);
-    state.layerOrder = state.layerOrder.filter((c) => c !== code);
     delete state.visible[code];
     delete state.opacity[code];
     delete state.color[code];
+    activeLayerColors.delete(code);
+    refreshFilterStyles();
     // Suppress auto-re-registration on next load for hardcoded seed defaults.
     if (seedDefaultCodes.has(code) && !state.removedDefaults.includes(code)) {
       state.removedDefaults.push(code);
     }
+    // Route through controller.setOrder so peer views (floatbox) drop the row.
+    controller.setOrder(state.layerOrder.filter((c) => c !== code));
     saveState(state);
-    restackAll();
+    guardedRestack();
   };
 
   // Reconcile persisted order against what's actually registered. Drop any
@@ -333,19 +404,6 @@ const SCRIPT_VERSION =
       ...state.layerOrder.filter((c) => registeredCodes.has(c)),
     ];
   }
-  // Re-entry guard: every `setLayerIndex` call we make inside restackAll
-  // fires a `changelayer` event, which we also subscribe to below. Without
-  // this flag we'd loop forever as soon as the first restack runs.
-  let restacking = false;
-  const guardedRestack = (): void => {
-    if (restacking) return;
-    restacking = true;
-    try {
-      restackAll();
-    } finally {
-      restacking = false;
-    }
-  };
 
   saveState(state);
   guardedRestack();
@@ -390,12 +448,22 @@ const SCRIPT_VERSION =
   const safetyTimer = setInterval(() => scheduleRestack("safety-tick"), 2000);
   window.addEventListener("pagehide", () => clearInterval(safetyTimer));
 
+  // Construct the floating layer box after layerOrder reconciliation so
+  // controller.getOrder() already contains all registered layers on mount.
+  const box = createFloatingBox({
+    controller,
+    state,
+    getLayer: (code) => layerByCode.get(code),
+    devMode: isDev,
+  });
+
   const { tabLabel, tabPane } = await sdk.Sidebar.registerScriptTab();
   renderSidebar(tabLabel, tabPane, NLSC_LAYERS, controller, state, {
     catalog,
     addUserLayer,
     removeUserLayer,
     version: SCRIPT_VERSION,
+    devMode: isDev,
     boxControls: box.controls,
   });
 })();
