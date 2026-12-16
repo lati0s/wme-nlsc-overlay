@@ -2,6 +2,7 @@ import type { NlscLayer } from "./layers";
 import type { NlscState } from "./state";
 import type { NlscController } from "./controller";
 import type { BoxControls } from "./floatbox";
+import { EYE_CARE_MODES, type EyeCareMode } from "./eyecare";
 import { renderTermsLink } from "./terms";
 
 export interface SidebarCallbacks {
@@ -26,15 +27,15 @@ const STYLE_ID = "nlsc-styles";
 const NLSC_STYLES = `
 /* WME's registered script tab pane is a bare container with no inner padding,
    so our content would otherwise hug both sidebar edges. Add our own gutter. */
-.nlsc-panel { font-size: 13px; padding: 0 12px; }
-.nlsc-panel h4 { margin: 8px 0 12px; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
-.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
+.nlsc-panel { font-size: 15px; padding: 0 12px; }
+.nlsc-panel h4 { margin: 8px 0 12px; font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
+.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
 
 .nlsc-add-row { display: flex; gap: 8px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-select { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 13px; outline: none; }
+.nlsc-select { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 15px; outline: none; }
 .nlsc-select:focus { border-color: #2d6cdf; box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
 
-.nlsc-btn-primary { padding: 6px 14px; background: #2d6cdf; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; transition: background-color 0.15s, transform 0.05s; }
+.nlsc-btn-primary { padding: 7px 14px; background: #2d6cdf; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 15px; white-space: nowrap; transition: background-color 0.15s, transform 0.05s; }
 .nlsc-btn-primary:hover { background: #2558b5; }
 .nlsc-btn-primary:active { background: #1f4895; transform: scale(0.97); }
 
@@ -46,9 +47,9 @@ const NLSC_STYLES = `
 .nlsc-grip:hover { opacity: 0.85; }
 .nlsc-grip:active { cursor: grabbing; }
 .nlsc-row-header { display: flex; align-items: center; gap: 10px; }
-.nlsc-name { display: flex; flex-direction: column; flex: 1; min-width: 0; word-break: break-word; line-height: 1.25; }
+.nlsc-name { display: flex; flex-direction: column; flex: 1; min-width: 0; word-break: break-word; line-height: 1.35; }
 .nlsc-name-title { font-weight: 600; }
-.nlsc-name-sub { font-size: 0.82em; opacity: 0.65; margin-top: 1px; }
+.nlsc-name-sub { font-size: 13px; opacity: 0.8; margin-top: 2px; }
 
 .nlsc-toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
 .nlsc-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
@@ -69,7 +70,7 @@ const NLSC_STYLES = `
 .nlsc-above-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
 .nlsc-above-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
 
-.nlsc-remove { background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 7px; border-radius: 6px; opacity: 0.55; font-size: 14px; line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
+.nlsc-remove { background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 7px; border-radius: 6px; opacity: 0.55; font-size: 15px; line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
 .nlsc-remove:hover { opacity: 1; background: rgba(255,59,48,0.12); color: #ff3b30; }
 
 .nlsc-slider-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
@@ -77,14 +78,14 @@ const NLSC_STYLES = `
 .nlsc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
 .nlsc-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
 .nlsc-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-.nlsc-value { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; opacity: 0.75; }
+.nlsc-value { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; opacity: 0.82; }
 
 .nlsc-swatch { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(128,128,128,0.4); background: transparent; cursor: pointer; padding: 0; position: relative; transition: transform 0.05s, box-shadow 0.15s; }
 .nlsc-swatch:hover { box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
 .nlsc-swatch:active { transform: scale(0.94); }
 .nlsc-swatch[data-original="true"]::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
 
-.nlsc-popover { position: absolute; right: 10px; top: 38px; z-index: 10; padding: 10px; border-radius: 10px; background: var(--background_default, #fff); border: 1px solid var(--hairline, rgba(128,128,128,0.3)); box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
+.nlsc-popover { position: absolute; right: 10px; top: 42px; z-index: 10; padding: 10px; border-radius: 10px; background: var(--background_default, #fff); border: 1px solid var(--hairline, rgba(128,128,128,0.3)); box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
 .nlsc-popover.open { display: block; }
 .nlsc-popover-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .nlsc-popover-row + .nlsc-popover-row { margin-top: 8px; }
@@ -94,13 +95,23 @@ const NLSC_STYLES = `
 .nlsc-chip.selected { box-shadow: 0 0 0 2px var(--background_default, #fff), 0 0 0 4px #2d6cdf; }
 .nlsc-chip-original { background: transparent; position: relative; }
 .nlsc-chip-original::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
-.nlsc-popover-label { font-size: 11px; opacity: 0.7; margin-right: 4px; }
-.nlsc-color-input { width: 28px; height: 22px; border: 1px solid rgba(128,128,128,0.35); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
+.nlsc-popover-label { font-size: 15px; opacity: 0.85; margin-right: 6px; }
+.nlsc-color-input { width: 32px; height: 24px; border: 1px solid rgba(128,128,128,0.35); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
+
+.nlsc-eyecare-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
+.nlsc-eyecare-group { display: flex; gap: 4px; }
+.nlsc-eyecare-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.nlsc-eyecare-btn:hover { background: rgba(128,128,128,0.12); }
+.nlsc-eyecare-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
+.nlsc-eyecare-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
+.nlsc-eyecare-desc { margin-top: 6px; font-size: 14px; opacity: 0.82; line-height: 1.45; }
 
 [wz-theme="dark"] .nlsc-toggle-slider { background-color: rgba(120,120,128,0.5); }
 [wz-theme="dark"] .nlsc-card { border-color: rgba(255,255,255,0.1); }
 [wz-theme="dark"] .nlsc-popover { background: #1f2024; border-color: rgba(255,255,255,0.12); }
 [wz-theme="dark"] .nlsc-chip.selected { box-shadow: 0 0 0 2px #1f2024, 0 0 0 4px #2d6cdf; }
+[wz-theme="dark"] .nlsc-eyecare-settings { border-top-color: rgba(255,255,255,0.1); }
+[wz-theme="dark"] .nlsc-eyecare-btn { border-color: rgba(255,255,255,0.16); }
 `;
 
 function injectStyles(): void {
@@ -308,11 +319,60 @@ export function renderSidebar(
     placeholderOpt.selected = true;
   });
 
+  renderEyeCareSection(tabPane, controller);
+
   if (callbacks.boxControls) {
     renderFloatBoxSection(tabPane, callbacks.boxControls);
   }
 
   renderTermsLink(tabPane);
+}
+
+/**
+ * "護眼模式" settings section: segmented 4-mode selector synced bidirectionally
+ * with the floating box via [[NlscController]].
+ */
+function renderEyeCareSection(tabPane: HTMLElement, controller: NlscController): void {
+  const section = document.createElement("div");
+  section.className = "nlsc-eyecare-settings";
+
+  const heading = document.createElement("h4");
+  heading.textContent = "護眼模式";
+  section.appendChild(heading);
+
+  const group = document.createElement("div");
+  group.className = "nlsc-eyecare-group";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "護眼模式");
+
+  const desc = document.createElement("div");
+  desc.className = "nlsc-eyecare-desc";
+
+  const buttons = EYE_CARE_MODES.map((m) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nlsc-eyecare-btn";
+    btn.dataset.mode = m.id;
+    btn.textContent = m.label;
+    btn.title = m.description;
+    btn.addEventListener("click", () => controller.setEyeCareMode(m.id));
+    group.appendChild(btn);
+    return btn;
+  });
+
+  const syncUi = (mode: EyeCareMode): void => {
+    for (const btn of buttons) {
+      btn.setAttribute("aria-pressed", btn.dataset.mode === mode ? "true" : "false");
+    }
+    const def = EYE_CARE_MODES.find((m) => m.id === mode) ?? EYE_CARE_MODES[0];
+    desc.textContent = def.description;
+  };
+  syncUi(controller.getEyeCareMode());
+  controller.onEyeCareChange(syncUi);
+
+  section.appendChild(group);
+  section.appendChild(desc);
+  tabPane.appendChild(section);
 }
 
 /**

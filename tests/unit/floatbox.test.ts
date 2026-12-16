@@ -968,3 +968,31 @@ describe("row interaction and in-place DOM updates", () => {
     expect(parentDblClick).not.toHaveBeenCalled();
   });
 });
+
+describe("eye-care mode switcher in floatbox", () => {
+  it("renders all 4 modes, updates controller on click, and stays in sync with external changes", () => {
+    const { root, controller, state } = setupMulti({
+      layers: [["A", "Alpha"]],
+      order: ["A"],
+      visible: ["A"],
+    });
+
+    const modeBtn = (mode: string) =>
+      root.querySelector(`.nlsc-floatbox-mode[data-mode="${mode}"]`) as HTMLButtonElement;
+
+    expect(root.querySelectorAll(".nlsc-floatbox-mode").length).toBe(4);
+    expect(modeBtn("off").getAttribute("aria-pressed")).toBe("true");
+
+    modeBtn("paper").click();
+    expect(controller.getEyeCareMode()).toBe("paper");
+    expect(state.eyeCareMode).toBe("paper");
+    expect(modeBtn("paper").getAttribute("aria-pressed")).toBe("true");
+    expect(modeBtn("paper").classList.contains("is-active")).toBe(true);
+    expect(modeBtn("off").getAttribute("aria-pressed")).toBe("false");
+
+    // External update (e.g. from sidebar) reflects back into floatbox.
+    controller.setEyeCareMode("soft-dark");
+    expect(modeBtn("soft-dark").getAttribute("aria-pressed")).toBe("true");
+    expect(modeBtn("paper").getAttribute("aria-pressed")).toBe("false");
+  });
+});

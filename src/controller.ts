@@ -1,5 +1,6 @@
 import type { NlscLayer } from "./layers";
 import { saveState, type NlscState } from "./state";
+import { isEyeCareMode, type EyeCareMode } from "./eyecare";
 
 export interface LayerBinding {
   layer: NlscLayer;
@@ -14,6 +15,7 @@ export type OpacityListener = (code: string, opacity: number) => void;
 export type ColorListener = (code: string, color: string | null) => void;
 export type AboveListener = (code: string, above: boolean) => void;
 export type OrderListener = (order: readonly string[]) => void;
+export type EyeCareListener = (mode: EyeCareMode) => void;
 
 /**
  * Single source of truth for layer visibility/opacity/color. Both the sidebar
@@ -27,6 +29,7 @@ export class NlscController {
   private readonly colorListeners: ColorListener[] = [];
   private readonly aboveListeners: AboveListener[] = [];
   private readonly orderListeners: OrderListener[] = [];
+  private readonly eyeCareListeners: EyeCareListener[] = [];
 
   constructor(
     private readonly state: NlscState,
@@ -103,6 +106,21 @@ export class NlscController {
     return this.state.layerOrder;
   }
 
+  getEyeCareMode(): EyeCareMode {
+    return this.state.eyeCareMode ?? "off";
+  }
+
+  setEyeCareMode(mode: EyeCareMode): void {
+    if (!isEyeCareMode(mode)) return;
+    if (this.getEyeCareMode() === mode) return;
+    this.state.eyeCareMode = mode;
+    for (const b of this.byCode.values()) {
+      b.setLayerColor(this.state.color[b.layer.code] ?? null);
+    }
+    saveState(this.state);
+    for (const fn of this.eyeCareListeners) fn(mode);
+  }
+
   /**
    * Replace the stacking order. Unknown codes (no registered binding) are
    * dropped. No-op if the resulting array matches the current order, which
@@ -134,6 +152,10 @@ export class NlscController {
 
   onOrderChange(handler: OrderListener): void {
     this.orderListeners.push(handler);
+  }
+
+  onEyeCareChange(handler: EyeCareListener): void {
+    this.eyeCareListeners.push(handler);
   }
 }
 

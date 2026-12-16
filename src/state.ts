@@ -1,3 +1,5 @@
+import { isEyeCareMode, type EyeCareMode } from "./eyecare";
+
 /**
  * Persisted preferences for the floating layer box — the draggable in-page
  * overlay that lists visible layers and provides a per-layer "put on top"
@@ -51,6 +53,8 @@ export interface NlscState {
   layerOrder: string[];
   /** Floating layer box preferences (enabled flag, opacity, last position). */
   floatBox: FloatBoxState;
+  /** Global eye-care filter mode applied across non-tinted NLSC layers. */
+  eyeCareMode?: EyeCareMode;
 }
 
 const STORAGE_KEY = "wme-nlsc-overlay:state";
@@ -91,6 +95,7 @@ function emptyState(): NlscState {
     aboveCode: null,
     layerOrder: [],
     floatBox: defaultFloatBox(),
+    eyeCareMode: "off",
   };
 }
 
@@ -155,6 +160,7 @@ export function loadState(): NlscState {
           : [],
       layerOrder,
       floatBox: parseFloatBox(parsed?.floatBox),
+      eyeCareMode: isEyeCareMode(parsed?.eyeCareMode) ? parsed.eyeCareMode : "off",
     };
   } catch {
     return emptyState();

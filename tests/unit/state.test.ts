@@ -94,6 +94,34 @@ describe("loadState floatBox defaults", () => {
   });
 });
 
+describe("loadState eyeCareMode validation and persistence", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("defaults eyeCareMode to 'off' on fresh or legacy state", () => {
+    expect(loadState().eyeCareMode).toBe("off");
+    localStorage.setItem(KEY, JSON.stringify({ aboveCode: "EMAP5" }));
+    expect(loadState().eyeCareMode).toBe("off");
+  });
+
+  it("round-trips valid eyeCareMode values", () => {
+    for (const mode of ["off", "paper", "muted", "soft-dark"] as const) {
+      const state = loadState();
+      state.eyeCareMode = mode;
+      saveState(state);
+      expect(loadState().eyeCareMode).toBe(mode);
+    }
+  });
+
+  it("falls back to 'off' on invalid or removed persisted eyeCareMode", () => {
+    for (const bad of ["bogus", "night-blue"]) {
+      localStorage.setItem(KEY, JSON.stringify({ eyeCareMode: bad }));
+      expect(loadState().eyeCareMode).toBe("off");
+    }
+  });
+});
+
 describe("loadState floatBox validation", () => {
   beforeEach(() => {
     localStorage.clear();

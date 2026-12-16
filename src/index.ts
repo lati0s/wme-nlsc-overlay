@@ -5,7 +5,7 @@ import { loadState, saveState } from "./state";
 import { renderSidebar } from "./sidebar";
 import { createFloatingBox } from "./floatbox";
 import { NlscController, type LayerBinding } from "./controller";
-import { filterForColor } from "./tint";
+import { syncEyeCareStyles } from "./eyecare";
 import { restackLayers } from "./restack";
 import { isAllowedWmeHost } from "./host";
 import { detectDevMode, type GmInfoLike } from "./dev";
@@ -71,13 +71,22 @@ const SCRIPT_VERSION =
 
   const state = loadState();
 
-  // OL 2.x layers create `this.div` during initialize, so `.div` is available
-  // immediately after construction — we can apply the SVG tint filter before
-  // the layer is even added to the map.
+  // Per-tile filters are injected via `<style id="nlsc-eyecare-styles">`
+  // targeting individual 256x256 NLSC `<img>` nodes rather than `tileLayer.div`
+  // so Chromium never allocates oversized filter textures when OL2 pans
+  // `layerContainerDiv`, and clears any leftover container-level filter.
+  const activeLayerColors = new Map<string, string | null>();
+  const refreshFilterStyles = (): void => {
+    syncEyeCareStyles(state.eyeCareMode ?? "off", activeLayerColors);
+  };
+
   const applyFilter = (tileLayer: any, code: string, color: string | null): void => {
-    const div = tileLayer.div as HTMLElement | undefined;
-    if (!div) return;
-    div.style.filter = filterForColor(code, color);
+    const div = tileLayer?.div as HTMLElement | undefined;
+    if (div && div.style.filter) {
+      div.style.filter = "";
+    }
+    activeLayerColors.set(code, color);
+    refreshFilterStyles();
   };
 
   // OL tile layers indexed by NLSC code so the restacker can look them up
@@ -121,7 +130,6 @@ const SCRIPT_VERSION =
       // at the server's published `maxZoom` so OL2 upscales z=19 tiles at z=20..22
       // without dropping out of range or issuing 404s.
       ...buildLayerResolutionConfig(layer.maxZoom),
-      transitionEffect: "resize",
     });
     tileLayer.nlscCode = layer.code;
     olMap.addLayer(tileLayer);
@@ -212,6 +220,8 @@ const SCRIPT_VERSION =
     state,
     defaultEntries.map(({ layer, tileLayer }) => bindingFor(layer, tileLayer)),
   );
+  refreshFilterStyles();
+  controller.onEyeCareChange(() => refreshFilterStyles());
 
   for (const { layer } of defaultEntries) {
     safeAddCheckbox(layer.name, state.visible[layer.code] ?? false);
@@ -351,6 +361,8 @@ const SCRIPT_VERSION =
     delete state.visible[code];
     delete state.opacity[code];
     delete state.color[code];
+    activeLayerColors.delete(code);
+    refreshFilterStyles();
     // Suppress auto-re-registration on next load for hardcoded seed defaults.
     if (seedDefaultCodes.has(code) && !state.removedDefaults.includes(code)) {
       state.removedDefaults.push(code);
