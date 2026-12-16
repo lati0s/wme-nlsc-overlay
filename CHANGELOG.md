@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0](https://github.com/lati0s/wme-nlsc-overlay/releases/tag/v0.5.0) — 2026-12-16
+
+[Compare `v0.4.1...v0.5.0`](https://github.com/lati0s/wme-nlsc-overlay/compare/v0.4.1...v0.5.0)
+
+### Features
+
+- **i18n:** add live zh-TW and English UI localization with WME locale detection ([`d8e5ab7`](https://github.com/lati0s/wme-nlsc-overlay/commit/d8e5ab78753f3c5a5ad20197d5795e3acd57ac93))
+- **eyecare:** add per-tile eye-care color modes and tiered UI typography ([`a9cefb2`](https://github.com/lati0s/wme-nlsc-overlay/commit/a9cefb283ef17af2acfaed36b4ef4ac7ed70382a))
+- **layers:** add floating box visibility toggles and client overzoom to zoom 22 ([`f04706f`](https://github.com/lati0s/wme-nlsc-overlay/commit/f04706fed4216ccd1d9040ca9d2c11bdc286fa61))
+
+### Bug Fixes
+
+- **host:** allow beta.waze.com editor and add dev mode badge ([`db00144`](https://github.com/lati0s/wme-nlsc-overlay/commit/db001447fcee3377d2a775eecf88963e8c2932f3))
+
+### Documentation
+
+- **i18n:** add bilingual zh-TW/English README, TERMS, and userscript metadata ([`dd60e73`](https://github.com/lati0s/wme-nlsc-overlay/commit/dd60e73af24533e1acc867dbe3de99ab21e50e9c))
+
+### Chores
+
+- update developer attribution in TERMS.md and correct GitHub Issues link ([`a74ec4c`](https://github.com/lati0s/wme-nlsc-overlay/commit/a74ec4c4e5f3008ef9b898a1fd0f0db474efcaa0))
+- update .gitignore to include .codex and .agents directories; add AGENTS.md for project context and documentation ([`cf4bfcf`](https://github.com/lati0s/wme-nlsc-overlay/commit/cf4bfcf6dea407240681c79d8fac1c4f9a8dfeb5))
+- **deps:** bump the npm_and_yarn group across 1 directory with 3 updates ([`4e321b6`](https://github.com/lati0s/wme-nlsc-overlay/commit/4e321b60185c1c97a070195ef0e2fd2a45007dfb))
+- **deps-dev:** bump js-yaml ([`bfe8780`](https://github.com/lati0s/wme-nlsc-overlay/commit/bfe878072bc22381821e33f680bb51d36639568e))
+
+**Install:** [`wme-nlsc-overlay.user.js`](https://github.com/lati0s/wme-nlsc-overlay/releases/download/v0.5.0/wme-nlsc-overlay.user.js) — open with Tampermonkey/Violentmonkey/Greasemonkey to install.
+Always-latest link: [`releases/latest/download/wme-nlsc-overlay.user.js`](https://github.com/lati0s/wme-nlsc-overlay/releases/latest/download/wme-nlsc-overlay.user.js).
 ## [0.4.1](https://github.com/waze-community-taiwan/wme-nlsc-overlay/releases/tag/v0.4.1) — 2026-06-13
 
 [Compare `v0.4.0...v0.4.1`](https://github.com/waze-community-taiwan/wme-nlsc-overlay/compare/v0.4.0...v0.4.1)

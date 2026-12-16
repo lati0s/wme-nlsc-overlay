@@ -1,8 +1,10 @@
 // ==UserScript==
-// @name        WME NLSC Overlay
-// @description Overlay Taiwan NLSC WMTS tiles in Waze Map Editor
+// @name       WME NLSC Overlay
+// @name:zh-TW WME NLSC 國土測繪圖資疊加層
+// @description       Overlay Taiwan NLSC WMTS tiles in Waze Map Editor
+// @description:zh-TW 在 Waze 地圖編輯器（WME）疊加臺灣內政部國土測繪中心（NLSC）WMTS 圖磚作為視覺參考圖層
 // @namespace   https://github.com/waze-community-taiwan/wme-nlsc-overlay
-// @version     0.4.1
+// @version     0.5.0
 // @author      Waze Community Taiwan
 // @license     MIT
 // @match       https://www.waze.com/*editor*
@@ -20,10 +22,42 @@
 (function () {
     'use strict';
 
-    const __SCRIPT_VERSION__ = "0.4.1";
+    const __SCRIPT_VERSION__ = "0.5.0";
+    const __SCRIPT_DEV__ = false;
 
     // NLSC WMTS template: https://wmts.nlsc.gov.tw/wmts/{LAYER}/default/GoogleMapsCompatible/{z}/{y}/{x}  (note: {y} before {x} — WMTS axis order, NOT slippy)
     const NLSC_ATTRIBUTION = "© 內政部國土測繪中心 NLSC";
+    /**
+     * Official per-layer native maximum zoom levels published by NLSC at
+     * https://maps.nlsc.gov.tw/S09SOA/pro/Wmts_ajax_main.jsp.
+     * Because `WMTSCapabilities.xml` omits per-layer `<TileMatrixSetLimits>` and
+     * points every layer to `GoogleMapsCompatible` (0..19), clamping against this
+     * map keeps layers like CITY/TOWN (17) from requesting blank tiles past their
+     * native cap and lets OpenLayers client-upscale them up to WME z=22.
+     */
+    const NLSC_MAX_ZOOM_BY_CODE = {
+        EMAP: 19,
+        EMAP5: 19,
+        EMAP6: 19,
+        EMAP5_OPENDATA: 15,
+        EMAP6_OPENDATA: 15,
+        EMAP2: 19,
+        EMAP8: 19,
+        LANDSECT: 18,
+        LUIMAP: 18,
+        MB5000: 16,
+        PHOTO2: 19,
+        SCHOOL: 19,
+        ConvenienceStore: 19,
+        CITY: 17,
+        TOWN: 17,
+        Village: 19,
+        B5000: 18,
+        B25000: 16,
+        B50000: 15,
+        B100000: 14,
+        DMAPS: 19,
+    };
     /**
      * First-install seed layers. Pre-registered on a fresh state, but user-removable
      * via the sidebar ✕ button. Once removed, they can be re-added from the catalog
@@ -36,7 +70,7 @@
             format: "jpeg",
             name: "EMAP5 · jpeg · 臺灣通用電子地圖(等高線+門牌)",
             minZoom: 0,
-            maxZoom: 19,
+            maxZoom: NLSC_MAX_ZOOM_BY_CODE.EMAP5,
             attribution: NLSC_ATTRIBUTION,
             defaultOpacity: 0.5,
         },
@@ -46,7 +80,7 @@
             format: "png",
             name: "TOWN · png · 鄉鎮區界",
             minZoom: 0,
-            maxZoom: 19,
+            maxZoom: NLSC_MAX_ZOOM_BY_CODE.TOWN,
             attribution: NLSC_ATTRIBUTION,
             defaultOpacity: 0.7,
         },
@@ -56,7 +90,7 @@
             format: "png",
             name: "CITY · png · 縣市界",
             minZoom: 0,
-            maxZoom: 19,
+            maxZoom: NLSC_MAX_ZOOM_BY_CODE.CITY,
             attribution: NLSC_ATTRIBUTION,
             defaultOpacity: 0.7,
         },
@@ -124,7 +158,7 @@
                 format,
                 name: `${code} · ${format} · ${title}`,
                 minZoom: 0,
-                maxZoom: resolveMaxZoom(el, matrixSetMax),
+                maxZoom: resolveMaxZoom(code, el, matrixSetMax),
                 attribution: NLSC_ATTRIBUTION,
                 defaultOpacity: 0.7,
             });
@@ -152,11 +186,19 @@
         }
         return out;
     }
-    // Resolve a layer's effective max zoom, preferring per-layer limits over the
-    // referenced matrix set's intrinsic max. Returns FALLBACK_MAX_ZOOM if neither
-    // source is available.
-    function resolveMaxZoom(layerEl, matrixSetMax) {
-        for (const link of directChildren(layerEl, "TileMatrixSetLink")) {
+    // Resolve a layer's effective max zoom, preferring the GoogleMapsCompatible
+    // link (which is what our OL XYZ URL template requests) and preferring explicit
+    // per-layer limits over the referenced matrix set's intrinsic max. When a layer
+    // only inherits the shared matrix set's max (no explicit limits), clamp to any
+    // known per-layer native limit from `NLSC_MAX_ZOOM_BY_CODE`.
+    function resolveMaxZoom(code, layerEl, matrixSetMax) {
+        const links = directChildren(layerEl, "TileMatrixSetLink");
+        const prioritized = [
+            ...links.filter((link) => directChildText(link, "TileMatrixSet") === "GoogleMapsCompatible"),
+            ...links.filter((link) => directChildText(link, "TileMatrixSet") !== "GoogleMapsCompatible"),
+        ];
+        const knownCap = NLSC_MAX_ZOOM_BY_CODE[code];
+        for (const link of prioritized) {
             const limits = directChildren(link, "TileMatrixSetLimits")[0];
             if (limits) {
                 let max = -1;
@@ -171,11 +213,14 @@
             const setRef = directChildText(link, "TileMatrixSet");
             if (setRef) {
                 const setMax = matrixSetMax.get(setRef);
-                if (setMax !== undefined)
-                    return setMax;
+                if (setMax !== undefined) {
+                    return knownCap !== undefined ? Math.min(setMax, knownCap) : setMax;
+                }
             }
         }
-        return FALLBACK_MAX_ZOOM;
+        return knownCap !== undefined
+            ? Math.min(FALLBACK_MAX_ZOOM, knownCap)
+            : FALLBACK_MAX_ZOOM;
     }
     // Accept both bare numeric identifiers ("19") and prefixed forms commonly
     // emitted by some WMTS servers ("GoogleMapsCompatible:19").
@@ -197,6 +242,422 @@
     }
     function directChildren(parent, localName) {
         return Array.from(parent.children).filter((c) => c.localName === localName);
+    }
+
+    /**
+     * Per-layer color tinting via SVG `<feColorMatrix>`.
+     *
+     * NLSC's TOWN/CITY/etc. boundary tiles are pre-rendered PNGs with black
+     * strokes on a transparent background — server-side recoloring is impossible
+     * and canvas pixel manipulation would require CORS headers NLSC does not send
+     * (tainted canvas, broken tiles). Applying an SVG filter to the OpenLayers
+     * layer `<div>` recolors every visible pixel while preserving alpha, so
+     * anti-aliased edges stay smooth and only the stroke color changes.
+     *
+     * The matrix `[0 0 0 0 R; 0 0 0 0 G; 0 0 0 0 B; 0 0 0 1 0]` discards the input
+     * RGB and emits the constant chosen color; the alpha row is identity, so
+     * transparent pixels stay transparent.
+     */
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const DEFS_ID = "nlsc-tint-defs";
+    let defsEl = null;
+    function ensureDefs() {
+        if (defsEl && defsEl.isConnected)
+            return defsEl;
+        const existing = document.getElementById(DEFS_ID);
+        if (existing && existing instanceof SVGSVGElement) {
+            const defs = existing.querySelector("defs");
+            if (defs) {
+                defsEl = defs;
+                return defsEl;
+            }
+        }
+        const svg = document.createElementNS(SVG_NS, "svg");
+        svg.id = DEFS_ID;
+        svg.setAttribute("width", "0");
+        svg.setAttribute("height", "0");
+        svg.setAttribute("aria-hidden", "true");
+        svg.style.position = "absolute";
+        svg.style.width = "0";
+        svg.style.height = "0";
+        svg.style.overflow = "hidden";
+        const defs = document.createElementNS(SVG_NS, "defs");
+        svg.appendChild(defs);
+        document.body.appendChild(svg);
+        defsEl = defs;
+        return defsEl;
+    }
+    function filterId(code) {
+        return `nlsc-tint-${code.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+    }
+    function hexToRgbFloat(hex) {
+        const m = /^#([0-9a-fA-F]{6})$/.exec(hex);
+        if (!m)
+            return null;
+        const n = parseInt(m[1], 16);
+        return [((n >> 16) & 0xff) / 255, ((n >> 8) & 0xff) / 255, (n & 0xff) / 255];
+    }
+    /**
+     * Returns the CSS `filter` value to apply (e.g., `url(#nlsc-tint-TOWN)`) for
+     * the given color, or an empty string when no tint should be applied. The
+     * SVG `<filter>` node is created/updated as a side effect.
+     */
+    function filterForColor(code, color) {
+        if (!color)
+            return "";
+        const rgb = hexToRgbFloat(color);
+        if (!rgb)
+            return "";
+        const id = filterId(code);
+        const defs = ensureDefs();
+        let filter = defs.querySelector(`#${CSS.escape(id)}`);
+        let matrix = null;
+        if (!filter) {
+            filter = document.createElementNS(SVG_NS, "filter");
+            filter.id = id;
+            filter.setAttribute("x", "0%");
+            filter.setAttribute("y", "0%");
+            filter.setAttribute("width", "100%");
+            filter.setAttribute("height", "100%");
+            filter.setAttribute("color-interpolation-filters", "sRGB");
+            matrix = document.createElementNS(SVG_NS, "feColorMatrix");
+            matrix.setAttribute("type", "matrix");
+            filter.appendChild(matrix);
+            defs.appendChild(filter);
+        }
+        else {
+            matrix = filter.querySelector("feColorMatrix");
+        }
+        if (matrix) {
+            const [r, g, b] = rgb;
+            matrix.setAttribute("values", `0 0 0 0 ${r}  0 0 0 0 ${g}  0 0 0 0 ${b}  0 0 0 1 0`);
+        }
+        return `url(#${id})`;
+    }
+
+    const EYE_CARE_MODES = [
+        { id: "off", label: "原色", description: "國土測繪中心原始圖磚配色" },
+        { id: "paper", label: "暖紙", description: "柔和米紙色，降低白底刺眼藍光" },
+        { id: "muted", label: "霧灰", description: "低彩度霧灰，避免與 WME 彩色道路撞色" },
+        { id: "soft-dark", label: "柔暗", description: "深炭灰底色，保留水系藍與綠地色相" },
+    ];
+    const VALID_MODES = new Set(EYE_CARE_MODES.map((m) => m.id));
+    function isEyeCareMode(value) {
+        return typeof value === "string" && VALID_MODES.has(value);
+    }
+    /**
+     * Aerial / orthophoto layers (`PHOTO*`, `TOPO*PHOTO*`, `Asrs_*`) are real-world
+     * imagery: dim gently instead of applying sepia or luminance inversion.
+     */
+    function isPhotoLayer(code) {
+        return /PHOTO/i.test(code) || /^Asrs_/i.test(code);
+    }
+    function eyeCareFilter(code, mode) {
+        if (mode === "off")
+            return "";
+        if (isPhotoLayer(code)) {
+            switch (mode) {
+                case "paper":
+                    return "brightness(0.84) contrast(1.04)";
+                case "muted":
+                    return "brightness(0.82) contrast(1.05)";
+                case "soft-dark":
+                    return "brightness(0.80) contrast(1.05)";
+            }
+        }
+        switch (mode) {
+            case "paper":
+                return "brightness(0.90) contrast(1.03) sepia(24%) saturate(0.75)";
+            case "muted":
+                return "brightness(0.82) contrast(1.08) saturate(0.25)";
+            case "soft-dark":
+                return "invert(88%) hue-rotate(180deg) brightness(0.96) contrast(1.08) saturate(0.55)";
+        }
+    }
+    const EYE_CARE_STYLE_ID = "nlsc-eyecare-styles";
+    const NLSC_IMG = 'img[src*="://wmts.nlsc.gov.tw/wmts/"]';
+    const PHOTO_SELECTORS = [
+        `${NLSC_IMG}[src*="PHOTO"]`,
+        `${NLSC_IMG}[src*="photo"]`,
+        `${NLSC_IMG}[src*="Photo"]`,
+        `${NLSC_IMG}[src*="/wmts/Asrs_"]`,
+        `${NLSC_IMG}[src*="/wmts/ASRS_"]`,
+        `${NLSC_IMG}[src*="/wmts/asrs_"]`,
+    ];
+    function escapeCssAttrValue(value) {
+        return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    }
+    function collectLayerColorEntries(layerColors) {
+        if (!layerColors)
+            return [];
+        const entries = layerColors instanceof Map
+            ? Array.from(layerColors.entries())
+            : Object.entries(layerColors);
+        return entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    }
+    /**
+     * Build a stylesheet targeting individual 256x256 NLSC WMTS `<img>` tiles
+     * instead of `tileLayer.div` so Chromium never allocates an oversized offscreen
+     * filter texture on panned OL2 layers or flashes unfiltered `olBackBuffer` tiles.
+     */
+    function buildEyeCareCss(mode, layerColors) {
+        const rules = [];
+        if (mode !== "off") {
+            const mapFilter = eyeCareFilter("EMAP5", mode);
+            if (mapFilter) {
+                rules.push(`${NLSC_IMG} { filter: ${mapFilter} !important; }`);
+            }
+            const photoFilter = eyeCareFilter("PHOTO2", mode);
+            if (photoFilter) {
+                rules.push(`${PHOTO_SELECTORS.join(",\n")} {\n  filter: ${photoFilter} !important;\n}`);
+            }
+        }
+        for (const [code, color] of collectLayerColorEntries(layerColors)) {
+            const tint = filterForColor(code, color ?? null);
+            if (!tint)
+                continue;
+            const escaped = escapeCssAttrValue(code);
+            rules.push(`${NLSC_IMG}[src*="/wmts/${escaped}/"] { filter: ${tint} !important; }`);
+        }
+        return rules.join("\n");
+    }
+    /**
+     * Synchronize `<style id="nlsc-eyecare-styles">` in `doc` with the active
+     * eye-care mode and per-layer tint colors. Idempotent when unchanged.
+     */
+    function syncEyeCareStyles(mode, layerColors, doc = document) {
+        let styleEl = doc.getElementById(EYE_CARE_STYLE_ID);
+        if (!styleEl) {
+            styleEl = doc.createElement("style");
+            styleEl.id = EYE_CARE_STYLE_ID;
+            (doc.head ?? doc.documentElement).appendChild(styleEl);
+        }
+        const css = buildEyeCareCss(mode, layerColors);
+        if (styleEl.textContent !== css) {
+            styleEl.textContent = css;
+        }
+        return styleEl;
+    }
+
+    const LANGUAGE_PREFS = ["auto", "zh-TW", "en"];
+    const VALID_LANGUAGE_PREFS = new Set(LANGUAGE_PREFS);
+    function isLanguagePref(value) {
+        return typeof value === "string" && VALID_LANGUAGE_PREFS.has(value);
+    }
+    /**
+     * Resolve the effective UI locale from user preference + detected WME locale.
+     * Standalone environments (no WME host, null/undefined detectedLocale) fall back
+     * to `"zh-TW"` to preserve backward-compatible defaults.
+     */
+    function resolveLocale(pref, detectedLocale) {
+        if (pref === "zh-TW")
+            return "zh-TW";
+        if (pref === "en")
+            return "en";
+        if (typeof detectedLocale === "string") {
+            const trimmed = detectedLocale.trim();
+            if (trimmed.length > 0) {
+                return /^zh\b/i.test(trimmed) ? "zh-TW" : "en";
+            }
+        }
+        return "zh-TW";
+    }
+    /**
+     * Safely probe the active WME / browser locale string.
+     */
+    function detectWmeLocale(sdk, pageWindow) {
+        try {
+            const sdkLocale = sdk?.Settings?.getLocale?.()?.localeCode;
+            if (typeof sdkLocale === "string" && sdkLocale.trim()) {
+                return sdkLocale.trim();
+            }
+        }
+        catch {
+            // sdk.Settings may be unavailable in mock harnesses or early boot.
+        }
+        const win = pageWindow ?? (typeof window !== "undefined" ? window : undefined);
+        try {
+            const i18n = win?.I18n;
+            const i18nLocale = typeof i18n?.currentLocale === "function"
+                ? i18n.currentLocale()
+                : i18n?.locale;
+            if (typeof i18nLocale === "string" && i18nLocale.trim()) {
+                return i18nLocale.trim();
+            }
+        }
+        catch {
+            // ignore
+        }
+        try {
+            const pathname = win?.location?.pathname;
+            if (typeof pathname === "string") {
+                const m = /^\/([a-z]{2,3}(?:-[a-zA-Z0-9]+)*)\/editor\b/i.exec(pathname);
+                if (m)
+                    return m[1];
+            }
+        }
+        catch {
+            // ignore
+        }
+        try {
+            const htmlLang = win?.document?.documentElement?.lang;
+            if (typeof htmlLang === "string" && htmlLang.trim()) {
+                return htmlLang.trim();
+            }
+        }
+        catch {
+            // ignore
+        }
+        try {
+            const navLang = win?.navigator?.language;
+            if (typeof navLang === "string" && navLang.trim()) {
+                return navLang.trim();
+            }
+        }
+        catch {
+            // ignore
+        }
+        return "zh-TW";
+    }
+    /** English display names for known NLSC WMTS layers (Approach A). */
+    const NLSC_EN_LAYER_TITLES = {
+        EMAP: "Taiwan e-Map",
+        EMAP01: "Taiwan e-Map (Grayscale)",
+        EMAP1: "Taiwan e-Map (Classic)",
+        EMAP2: "Taiwan e-Map (Transparent Roads)",
+        EMAP5: "Taiwan e-Map (Contours + House Numbers)",
+        EMAP5_OPENDATA: "Taiwan e-Map Open Data (97m)",
+        EMAP6: "Taiwan e-Map (No Contours)",
+        EMAP6_OPENDATA: "Taiwan e-Map Open Data (No Contours, 97m)",
+        EMAP7: "Taiwan e-Map (Contours, No House Numbers)",
+        EMAP8: "Taiwan e-Map (English)",
+        EMAP9: "Taiwan e-Map (Roads & Rail Only)",
+        EMAP12: "Taiwan e-Map (High Contrast)",
+        EMAP15: "Taiwan e-Map (Simplified)",
+        EMAP16: "Taiwan e-Map (No Contours or House Numbers)",
+        PHOTO2: "Orthoimagery (Aerial Photo)",
+        PHOTO_MIX: "Orthoimagery (Hybrid)",
+        CITY: "County / City Boundaries",
+        TOWN: "Township / District Boundaries",
+        Village: "Village Boundaries",
+        LANDSECT: "Cadastral Section Boundaries",
+        LANDSECT2: "Cadastral Section Boundaries (Alt)",
+        LUIMAP: "Land Use Investigation Map",
+        SCHOOL: "School District Boundaries",
+        ConvenienceStore: "Convenience Stores",
+        B5000: "1/5,000 Basic Topographic Map",
+        MB5000: "1/5,000 Monochrome Topographic Map",
+        B25000: "1/25,000 Topographic Map",
+        B50000: "1/50,000 Topographic Map",
+        B100000: "1/100,000 Topographic Map",
+        DMAPS: "Disaster Potential Maps",
+    };
+    function formatLayerTitle(layer, locale) {
+        if (locale === "zh-TW")
+            return layer.title;
+        return NLSC_EN_LAYER_TITLES[layer.code] ?? layer.title;
+    }
+    function formatLayerTooltip(layer, locale) {
+        if (locale === "zh-TW")
+            return layer.title;
+        const en = NLSC_EN_LAYER_TITLES[layer.code];
+        if (en && layer.title && layer.title !== en && layer.title !== layer.code) {
+            return `${en} (${layer.title})`;
+        }
+        return en ?? layer.title;
+    }
+    function formatLayerOptionText(layer, locale) {
+        if (locale === "zh-TW")
+            return layer.name;
+        const en = NLSC_EN_LAYER_TITLES[layer.code];
+        return en ? `${layer.code} · ${layer.format} · ${en}` : layer.name;
+    }
+    const MESSAGES = {
+        "zh-TW": {
+            devModeTitle: "開發測試模式 (Dev Mode)",
+            selectPlaceholder: "選擇圖層…",
+            addBtn: "新增",
+            dragToReorder: "拖曳調整順序",
+            showHide: "顯示／隱藏",
+            showHideLayer: (title) => `顯示／隱藏 ${title}`,
+            colorTitle: "顏色",
+            originalColorTitle: "原色",
+            customColorLabel: "自訂",
+            pinAboveTitle: "置於物件之上",
+            removeLayerTitle: "移除圖層",
+            layerOpacityTitle: "圖層不透明度",
+            eyeCareHeading: "護眼模式",
+            floatBoxHeading: "懸浮視窗",
+            floatBoxToggleTitle: "顯示／隱藏懸浮視窗",
+            floatBoxShowLabel: "顯示懸浮視窗",
+            floatBoxOpacityTitle: "懸浮視窗透明度",
+            floatBoxCloseTitle: "關閉懸浮視窗",
+            floatBoxEmpty: "目前沒有已加入的圖層",
+            languageHeading: "介面語言",
+            langAutoLabel: "自動",
+            langAutoTitle: "自動跟隨 WME 介面語言",
+            langZhTwLabel: "繁體中文",
+            langEnLabel: "English",
+            termsLink: "服務使用條款",
+            termsClose: "關閉",
+        },
+        en: {
+            devModeTitle: "Development / Test Mode",
+            selectPlaceholder: "Select a layer…",
+            addBtn: "Add",
+            dragToReorder: "Drag to reorder",
+            showHide: "Show / Hide",
+            showHideLayer: (title) => `Show / Hide ${title}`,
+            colorTitle: "Tint color",
+            originalColorTitle: "Original color",
+            customColorLabel: "Custom",
+            pinAboveTitle: "Pin above WME objects",
+            removeLayerTitle: "Remove layer",
+            layerOpacityTitle: "Layer opacity",
+            eyeCareHeading: "Eye-Care Mode",
+            floatBoxHeading: "Floating Panel",
+            floatBoxToggleTitle: "Show / Hide floating panel",
+            floatBoxShowLabel: "Show floating panel",
+            floatBoxOpacityTitle: "Floating panel opacity",
+            floatBoxCloseTitle: "Close floating panel",
+            floatBoxEmpty: "No layers added",
+            languageHeading: "Language",
+            langAutoLabel: "Auto",
+            langAutoTitle: "Follow WME interface language",
+            langZhTwLabel: "繁體中文",
+            langEnLabel: "English",
+            termsLink: "Terms of Service",
+            termsClose: "Close",
+        },
+    };
+    function getMessages(locale) {
+        return MESSAGES[locale];
+    }
+    const EYE_CARE_TEXT = {
+        "zh-TW": {
+            off: { label: "原色", description: "國土測繪中心原始圖磚配色" },
+            paper: { label: "暖紙", description: "柔和米紙色，降低白底刺眼藍光" },
+            muted: { label: "霧灰", description: "低彩度霧灰，避免與 WME 彩色道路撞色" },
+            "soft-dark": { label: "柔暗", description: "深炭灰底色，保留水系藍與綠地色相" },
+        },
+        en: {
+            off: { label: "Off", description: "Original NLSC map tile colors" },
+            paper: {
+                label: "Paper",
+                description: "Warm paper tone to reduce bright white glare",
+            },
+            muted: {
+                label: "Muted",
+                description: "Low-saturation gray so WME road colors stand out",
+            },
+            "soft-dark": {
+                label: "Dark",
+                description: "Soft charcoal dark theme preserving water and park hues",
+            },
+        },
+    };
+    function getEyeCareText(mode, locale) {
+        return EYE_CARE_TEXT[locale][mode];
     }
 
     const STORAGE_KEY = "wme-nlsc-overlay:state";
@@ -232,6 +693,8 @@
             aboveCode: null,
             layerOrder: [],
             floatBox: defaultFloatBox(),
+            eyeCareMode: "off",
+            language: "auto",
         };
     }
     function loadState() {
@@ -294,6 +757,8 @@
                     : [],
                 layerOrder,
                 floatBox: parseFloatBox(parsed?.floatBox),
+                eyeCareMode: isEyeCareMode(parsed?.eyeCareMode) ? parsed.eyeCareMode : "off",
+                language: isLanguagePref(parsed?.language) ? parsed.language : "auto",
             };
         }
         catch {
@@ -310,32 +775,32 @@
     }
 
     /**
-     * Terms-of-service dialog. Adds a "服務使用條款" footer link to the sidebar
-     * that opens a modal with the full TOS text. Content mirrors TERMS.md in the
-     * repo root; keep both in sync when editing.
+     * Terms-of-service dialog. Adds a "服務使用條款" / "Terms of Service" footer link
+     * to the sidebar that opens a modal with the full TOS text. Content mirrors
+     * TERMS.md in the repo root; keep both in sync when editing.
      */
     const STYLE_ID$2 = "nlsc-terms-styles";
     const STYLES = `
 .nlsc-terms-footer { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.18)); text-align: center; }
-.nlsc-terms-link { background: none; border: none; padding: 2px 6px; color: #2d6cdf; cursor: pointer; font-size: 12px; opacity: 0.85; text-decoration: underline; text-underline-offset: 2px; }
+.nlsc-terms-link { background: none; border: none; padding: 2px 6px; color: #2d6cdf; cursor: pointer; font-size: 13px; opacity: 0.88; text-decoration: underline; text-underline-offset: 2px; }
 .nlsc-terms-link:hover { opacity: 1; }
 .nlsc-terms-link:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); border-radius: 4px; }
 
-.nlsc-modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 99999; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.nlsc-modal { background: var(--background_default, #fff); color: inherit; border-radius: 12px; max-width: 720px; width: 100%; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 16px 48px rgba(0,0,0,0.32); }
+.nlsc-modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 2147483100; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.nlsc-modal { background: var(--background_default, #fff); color: inherit; border-radius: 12px; max-width: 760px; width: 100%; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 16px 48px rgba(0,0,0,0.32); }
 .nlsc-modal-header { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-modal-title { flex: 1; font-size: 15px; font-weight: 600; margin: 0; }
-.nlsc-modal-close { background: transparent; border: none; color: inherit; cursor: pointer; padding: 4px 10px; border-radius: 6px; font-size: 16px; line-height: 1; opacity: 0.6; }
+.nlsc-modal-title { flex: 1; font-size: 18px; font-weight: 600; margin: 0; }
+.nlsc-modal-close { background: transparent; border: none; color: inherit; cursor: pointer; padding: 4px 10px; border-radius: 6px; font-size: 18px; line-height: 1; opacity: 0.7; }
 .nlsc-modal-close:hover { opacity: 1; background: rgba(255,59,48,0.12); color: #ff3b30; }
-.nlsc-modal-body { padding: 14px 18px 18px; overflow-y: auto; font-size: 13px; line-height: 1.65; }
-.nlsc-modal-body h3 { font-size: 13.5px; font-weight: 600; margin: 16px 0 6px; }
+.nlsc-modal-body { padding: 16px 20px 20px; overflow-y: auto; font-size: 16px; line-height: 1.7; }
+.nlsc-modal-body h3 { font-size: 17px; font-weight: 600; margin: 18px 0 8px; }
 .nlsc-modal-body h3:first-child { margin-top: 0; }
-.nlsc-modal-body p { margin: 0 0 8px; }
+.nlsc-modal-body p { margin: 0 0 10px; }
 .nlsc-modal-body ol, .nlsc-modal-body ul { margin: 4px 0 8px; padding-left: 22px; }
-.nlsc-modal-body li { margin: 3px 0; }
+.nlsc-modal-body li { margin: 4px 0; }
 .nlsc-modal-body a { color: #2d6cdf; }
 .nlsc-modal-body strong { font-weight: 600; }
-.nlsc-modal-body .nlsc-terms-meta { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); font-size: 11.5px; opacity: 0.7; }
+.nlsc-modal-body .nlsc-terms-meta { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); font-size: 13px; opacity: 0.8; }
 
 [wz-theme="dark"] .nlsc-modal { background: #1f2024; }
 [wz-theme="dark"] .nlsc-modal-header { border-bottom-color: rgba(255,255,255,0.12); }
@@ -352,8 +817,8 @@
         style.textContent = STYLES;
         document.head.appendChild(style);
     }
-    const TERMS_HTML = `
-<p><strong>WME NLSC Overlay</strong>（以下簡稱「本套件」）是由 Waze Community Taiwan 開發的個人使用 Tampermonkey 使用者腳本，於 Waze Map Editor（WME）中疊加內政部國土測繪中心（以下簡稱「國土測繪中心」）所提供之國土測繪圖資服務雲 (<a href="https://maps.nlsc.gov.tw" target="_blank" rel="noopener">https://maps.nlsc.gov.tw</a>) WMTS 圖磚作為視覺參考圖層。當您安裝、啟用或使用本套件時，即代表您無條件同意本使用條款：</p>
+    const TERMS_HTML_ZH_TW = `
+<p><strong>WME NLSC Overlay</strong>（以下簡稱「本套件」）是由 lati0s 開發的個人使用 Tampermonkey 使用者腳本，於 Waze Map Editor（WME）中疊加內政部國土測繪中心（以下簡稱「國土測繪中心」）所提供之國土測繪圖資服務雲 (<a href="https://maps.nlsc.gov.tw" target="_blank" rel="noopener">https://maps.nlsc.gov.tw</a>) WMTS 圖磚作為視覺參考圖層。當您安裝、啟用或使用本套件時，即代表您無條件同意本使用條款：</p>
 
 <h3>一、服務性質</h3>
 <ol>
@@ -423,12 +888,88 @@
 <h3>十、解釋權</h3>
 <p>本使用條款若有疑義或未盡事宜，本套件維護者保留最終解釋權；涉及國土測繪中心圖資使用之部分，以國土測繪中心公告之解釋為準。</p>
 
-<p class="nlsc-terms-meta">聯絡方式：<a href="https://github.com/waze-community-taiwan/wme-nlsc-overlay/issues" target="_blank" rel="noopener">GitHub Issues</a>　·　最後更新日期：2026 年 5 月 25 日</p>
+<p class="nlsc-terms-meta">聯絡方式：<a href="https://github.com/lati0s/wme-nlsc-overlay/issues" target="_blank" rel="noopener">GitHub Issues</a>　·　最後更新日期：2026 年 5 月 25 日</p>
 `;
-    function openTermsDialog() {
+    const TERMS_HTML_EN = `
+<p><em>Note: This English translation is provided for convenience only. In the event of any discrepancy or ambiguity, the Traditional Chinese original and the official Terms of Use of the National Land Surveying and Mapping Center (NLSC) shall prevail.</em></p>
+
+<p><strong>WME NLSC Overlay</strong> (hereinafter referred to as the "Script") is a personal-use Tampermonkey userscript originally developed by <code>lati0s</code> to overlay WMTS map tiles provided by the National Land Surveying and Mapping Center (NLSC), Ministry of the Interior (<a href="https://maps.nlsc.gov.tw" target="_blank" rel="noopener">https://maps.nlsc.gov.tw</a>), inside the Waze Map Editor (WME) as a visual reference layer. By installing, enabling, or using this Script, you unconditionally agree to these Terms of Service:</p>
+
+<h3>1. Nature of Service</h3>
+<ol>
+  <li>This Script is a Tampermonkey userscript published by the project maintainers whose sole function is to request OGC WMTS map tiles from NLSC directly inside your local browser and display them on the Waze Map Editor map canvas.</li>
+  <li>This Script does not store, resell, or redistribute any NLSC map data; all tiles are fetched directly from NLSC by your local browser.</li>
+  <li>This Script is not an official product of Waze or NLSC, and no partnership, sponsorship, endorsement, or agency relationship exists with either party.</li>
+</ol>
+
+<h3>2. Relationship to NLSC Terms of Use</h3>
+<ol>
+  <li>The map tiles used by this Script originate from NLSC's Taiwan Map Service. Using those tiles through this Script constitutes using NLSC's service, and <strong>you must comply with NLSC's official Terms of Use</strong>.</li>
+  <li>In the event of any conflict between these Terms and NLSC's Terms of Use regarding map data usage, <strong>NLSC's Terms of Use shall govern</strong>.</li>
+  <li>The following obligations from NLSC's Terms of Use are summarized below for convenience, while the official NLSC text remains authoritative:
+    <ul>
+      <li><strong>Permitted Use:</strong> Tiles may be displayed publicly with attribution for lawful purposes such as websites, videos, educational print materials, or academic publications, <strong>but bulk downloading is prohibited</strong>.</li>
+      <li><strong>Copyright Protection:</strong> Watermarks, copyright notices, or identifying marks embedded in tiles <strong>must not be altered, removed, or obscured in any manner</strong>.</li>
+      <li><strong>Usage Limits:</strong> NLSC may restrict request counts, data volume, or bandwidth at any time according to system policies without prior notice.</li>
+      <li><strong>Service Changes:</strong> NLSC reserves the right to discontinue the service, convert it to a paid service, display advertisements on maps, or modify, suspend, or terminate the service at any time.</li>
+    </ul>
+  </li>
+  <li>Project maintainers may adjust layer configurations, default tile endpoints, or disable related features at any time without prior notice in response to changes in NLSC's service.</li>
+</ol>
+
+<h3>3. Relationship to Waze</h3>
+<ol>
+  <li>This Script is not an official Waze tool and has not been reviewed, approved, or endorsed by Waze, Inc. or its affiliates.</li>
+  <li>When using this Script, you remain bound by Waze Map Editor's Terms of Service, editing guidelines, and local community rules. Any impact on your Waze account status or editing privileges (including but not limited to rank adjustments or suspension) arising from using this Script is solely your responsibility, and project maintainers assume no liability.</li>
+</ol>
+
+<h3>4. Acceptable Use and Prohibited Conduct</h3>
+<p>When using this Script, you must not:</p>
+<ol>
+  <li>Perform bulk, automated, or batch downloading of NLSC tiles for local storage, redistribution, or commercial exploitation.</li>
+  <li>Modify this Script to bypass rate, volume, or bandwidth limits imposed by NLSC.</li>
+  <li>Remove, alter, or obscure copyright notices, attribution labels, or watermarks on the tiles.</li>
+  <li>Use tiles obtained through this Script for paid services, member-gated mapping products, or any other purpose violating Article 4 of NLSC's Terms of Use.</li>
+  <li>Use tiles or derivative content in violation of the laws of the Republic of China (Taiwan), Waze Terms of Service, or public order and good morals.</li>
+</ol>
+
+<h3>5. Disclaimers</h3>
+<ol>
+  <li>This Script is provided <strong>"AS IS"</strong>. The maintainers make <strong>no warranties</strong>, express or implied, regarding availability, timeliness, security, accuracy, or reliability.</li>
+  <li>NLSC assumes no liability for service availability, timeliness, security, reliability, or data accuracy; likewise, project maintainers assume no liability for any loss caused by NLSC service outages, tile inaccuracies, interruptions, or changes.</li>
+  <li>All risks and any direct, indirect, incidental, special, or consequential damages resulting from using, being unable to use, or misusing this Script (including but not limited to Waze editing errors, loss of account privileges, or data loss) are borne solely by you.</li>
+  <li>Maintainers bear no liability for any loss arising from oral or written advice or information obtained through this Script, its maintainers, or related discussion channels.</li>
+</ol>
+
+<h3>6. Service Modification and Termination</h3>
+<ol>
+  <li>Project maintainers may modify, suspend, terminate, or remove all or part of this Script's functionality at any time without prior notice.</li>
+  <li>If NLSC discontinues, modifies, or introduces fees or additional conditions for its WMTS service, this Script may disable the affected layers or overall functionality accordingly without objection.</li>
+  <li>This Script is updated over time; upgrading to the latest version may be required for continued operation, with update announcements published on the project <a href="https://github.com/waze-community-taiwan/wme-nlsc-overlay" target="_blank" rel="noopener">GitHub repository</a>.</li>
+</ol>
+
+<h3>7. Intellectual Property</h3>
+<ol>
+  <li>The source code of this Script is released under the MIT License, copyright © Waze Community Taiwan.</li>
+  <li>Copyrights, trademarks, and all related rights in NLSC map tiles (including but not limited to EMAP, TOWN, CITY, and LANDSECT series) belong entirely to NLSC or their respective rightsholders. This Script claims no rights over tile data, grants no license to it, and confers no copyright upon users.</li>
+</ol>
+
+<h3>8. Amendments</h3>
+<p>Project maintainers reserve the right to amend these Terms of Service at any time. Amended terms take effect upon publication in the project GitHub repository. Continued use of the Script after amendments constitutes acceptance of the updated terms.</p>
+
+<h3>9. Governing Law and Jurisdiction</h3>
+<p>The interpretation and application of these Terms of Service shall be governed by the laws of the Republic of China (Taiwan). Any dispute arising out of or in connection with these Terms shall be submitted to the Taiwan Taipei District Court as the court of first instance.</p>
+
+<h3>10. Right of Interpretation</h3>
+<p>In the event of any ambiguity or matter not addressed herein, project maintainers reserve the final right of interpretation; matters concerning the use of NLSC map data remain governed by NLSC's official interpretation.</p>
+
+<p class="nlsc-terms-meta">Contact: <a href="https://github.com/lati0s/wme-nlsc-overlay/issues" target="_blank" rel="noopener">GitHub Issues</a> · Last Updated: May 25, 2026</p>
+`;
+    function openTermsDialog(locale = "zh-TW") {
         injectStyles$2();
         if (document.querySelector(".nlsc-modal-backdrop"))
             return;
+        const msg = getMessages(locale);
         const backdrop = document.createElement("div");
         backdrop.className = "nlsc-modal-backdrop";
         const modal = document.createElement("div");
@@ -441,18 +982,18 @@
         const title = document.createElement("h2");
         title.id = "nlsc-terms-title";
         title.className = "nlsc-modal-title";
-        title.textContent = "服務使用條款";
+        title.textContent = msg.termsLink;
         const closeBtn = document.createElement("button");
         closeBtn.type = "button";
         closeBtn.className = "nlsc-modal-close";
-        closeBtn.title = "關閉";
-        closeBtn.setAttribute("aria-label", "關閉");
+        closeBtn.title = msg.termsClose;
+        closeBtn.setAttribute("aria-label", msg.termsClose);
         closeBtn.textContent = "✕";
         header.appendChild(title);
         header.appendChild(closeBtn);
         const body = document.createElement("div");
         body.className = "nlsc-modal-body";
-        body.innerHTML = TERMS_HTML;
+        body.innerHTML = locale === "en" ? TERMS_HTML_EN : TERMS_HTML_ZH_TW;
         modal.appendChild(header);
         modal.appendChild(body);
         backdrop.appendChild(modal);
@@ -474,15 +1015,23 @@
         document.body.appendChild(backdrop);
         closeBtn.focus();
     }
-    function renderTermsLink(container) {
+    function renderTermsLink(container, localeSource) {
         injectStyles$2();
         const footer = document.createElement("div");
         footer.className = "nlsc-terms-footer";
         const link = document.createElement("button");
         link.type = "button";
         link.className = "nlsc-terms-link";
-        link.textContent = "服務使用條款";
-        link.addEventListener("click", () => openTermsDialog());
+        const syncLabel = (locale) => {
+            link.textContent = getMessages(locale).termsLink;
+        };
+        syncLabel(localeSource ? localeSource.getLocale() : "zh-TW");
+        if (localeSource) {
+            localeSource.onLanguageChange((locale) => syncLabel(locale));
+        }
+        link.addEventListener("click", () => {
+            openTermsDialog(localeSource ? localeSource.getLocale() : "zh-TW");
+        });
         footer.appendChild(link);
         container.appendChild(footer);
         return link;
@@ -492,14 +1041,15 @@
     const NLSC_STYLES = `
 /* WME's registered script tab pane is a bare container with no inner padding,
    so our content would otherwise hug both sidebar edges. Add our own gutter. */
-.nlsc-panel { font-size: 13px; padding: 0 12px; }
-.nlsc-panel h4 { margin: 8px 0 12px; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+.nlsc-panel { font-size: 15px; padding: 0 12px; }
+.nlsc-panel h4 { margin: 8px 0 12px; font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
+.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
 
 .nlsc-add-row { display: flex; gap: 8px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-select { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 13px; outline: none; }
+.nlsc-select { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 15px; outline: none; }
 .nlsc-select:focus { border-color: #2d6cdf; box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
 
-.nlsc-btn-primary { padding: 6px 14px; background: #2d6cdf; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; transition: background-color 0.15s, transform 0.05s; }
+.nlsc-btn-primary { padding: 7px 14px; background: #2d6cdf; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 15px; white-space: nowrap; transition: background-color 0.15s, transform 0.05s; }
 .nlsc-btn-primary:hover { background: #2558b5; }
 .nlsc-btn-primary:active { background: #1f4895; transform: scale(0.97); }
 
@@ -511,9 +1061,9 @@
 .nlsc-grip:hover { opacity: 0.85; }
 .nlsc-grip:active { cursor: grabbing; }
 .nlsc-row-header { display: flex; align-items: center; gap: 10px; }
-.nlsc-name { display: flex; flex-direction: column; flex: 1; min-width: 0; word-break: break-word; line-height: 1.25; }
+.nlsc-name { display: flex; flex-direction: column; flex: 1; min-width: 0; word-break: break-word; line-height: 1.35; }
 .nlsc-name-title { font-weight: 600; }
-.nlsc-name-sub { font-size: 0.82em; opacity: 0.65; margin-top: 1px; }
+.nlsc-name-sub { font-size: 13px; opacity: 0.8; margin-top: 2px; }
 
 .nlsc-toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
 .nlsc-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
@@ -534,7 +1084,7 @@
 .nlsc-above-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
 .nlsc-above-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
 
-.nlsc-remove { background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 7px; border-radius: 6px; opacity: 0.55; font-size: 14px; line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
+.nlsc-remove { background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 7px; border-radius: 6px; opacity: 0.55; font-size: 15px; line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
 .nlsc-remove:hover { opacity: 1; background: rgba(255,59,48,0.12); color: #ff3b30; }
 
 .nlsc-slider-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
@@ -542,14 +1092,14 @@
 .nlsc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
 .nlsc-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
 .nlsc-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-.nlsc-value { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; opacity: 0.75; }
+.nlsc-value { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; opacity: 0.82; }
 
 .nlsc-swatch { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(128,128,128,0.4); background: transparent; cursor: pointer; padding: 0; position: relative; transition: transform 0.05s, box-shadow 0.15s; }
 .nlsc-swatch:hover { box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
 .nlsc-swatch:active { transform: scale(0.94); }
 .nlsc-swatch[data-original="true"]::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
 
-.nlsc-popover { position: absolute; right: 10px; top: 38px; z-index: 10; padding: 10px; border-radius: 10px; background: var(--background_default, #fff); border: 1px solid var(--hairline, rgba(128,128,128,0.3)); box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
+.nlsc-popover { position: absolute; right: 10px; top: 42px; z-index: 10; padding: 10px; border-radius: 10px; background: var(--background_default, #fff); border: 1px solid var(--hairline, rgba(128,128,128,0.3)); box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
 .nlsc-popover.open { display: block; }
 .nlsc-popover-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .nlsc-popover-row + .nlsc-popover-row { margin-top: 8px; }
@@ -559,13 +1109,32 @@
 .nlsc-chip.selected { box-shadow: 0 0 0 2px var(--background_default, #fff), 0 0 0 4px #2d6cdf; }
 .nlsc-chip-original { background: transparent; position: relative; }
 .nlsc-chip-original::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
-.nlsc-popover-label { font-size: 11px; opacity: 0.7; margin-right: 4px; }
-.nlsc-color-input { width: 28px; height: 22px; border: 1px solid rgba(128,128,128,0.35); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
+.nlsc-popover-label { font-size: 15px; opacity: 0.85; margin-right: 6px; }
+.nlsc-color-input { width: 32px; height: 24px; border: 1px solid rgba(128,128,128,0.35); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
+
+.nlsc-eyecare-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
+.nlsc-eyecare-group { display: flex; gap: 4px; }
+.nlsc-eyecare-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.nlsc-eyecare-btn:hover { background: rgba(128,128,128,0.12); }
+.nlsc-eyecare-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
+.nlsc-eyecare-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
+.nlsc-eyecare-desc { margin-top: 6px; font-size: 14px; opacity: 0.82; line-height: 1.45; }
+
+.nlsc-lang-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
+.nlsc-lang-group { display: flex; gap: 4px; }
+.nlsc-lang-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.nlsc-lang-btn:hover { background: rgba(128,128,128,0.12); }
+.nlsc-lang-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
+.nlsc-lang-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
 
 [wz-theme="dark"] .nlsc-toggle-slider { background-color: rgba(120,120,128,0.5); }
 [wz-theme="dark"] .nlsc-card { border-color: rgba(255,255,255,0.1); }
 [wz-theme="dark"] .nlsc-popover { background: #1f2024; border-color: rgba(255,255,255,0.12); }
 [wz-theme="dark"] .nlsc-chip.selected { box-shadow: 0 0 0 2px #1f2024, 0 0 0 4px #2d6cdf; }
+[wz-theme="dark"] .nlsc-eyecare-settings { border-top-color: rgba(255,255,255,0.1); }
+[wz-theme="dark"] .nlsc-eyecare-btn { border-color: rgba(255,255,255,0.16); }
+[wz-theme="dark"] .nlsc-lang-settings { border-top-color: rgba(255,255,255,0.1); }
+[wz-theme="dark"] .nlsc-lang-btn { border-color: rgba(255,255,255,0.16); }
 `;
     function injectStyles$1() {
         if (typeof document === "undefined")
@@ -585,12 +1154,20 @@
     }
     function renderSidebar(tabLabel, tabPane, defaults, controller, state, callbacks) {
         injectStyles$1();
-        tabLabel.textContent = "NLSC Overlay";
+        tabLabel.textContent = callbacks.devMode ? "NLSC Overlay [DEV]" : "NLSC Overlay";
         tabPane.classList.add("nlsc-panel");
         const heading = document.createElement("h4");
         heading.textContent = callbacks.version
             ? `NLSC Overlay v${callbacks.version}`
             : "NLSC Overlay";
+        let devBadge = null;
+        if (callbacks.devMode) {
+            devBadge = document.createElement("span");
+            devBadge.className = "nlsc-dev-badge";
+            devBadge.textContent = "DEV";
+            heading.appendChild(document.createTextNode(" "));
+            heading.appendChild(devBadge);
+        }
         tabPane.appendChild(heading);
         // Catalog picker — placed *above* the layer rows so it's never hidden
         // below the fold inside WME's fixed-height tab pane.
@@ -600,16 +1177,21 @@
         select.className = "nlsc-select";
         const placeholderOpt = document.createElement("option");
         placeholderOpt.value = "";
-        placeholderOpt.textContent = "選擇圖層…";
         placeholderOpt.disabled = true;
         placeholderOpt.selected = true;
         select.appendChild(placeholderOpt);
         // Tracks <option> nodes by code so we can pull/restore them as layers are added/removed.
         const optionByCode = new Map();
+        const layerByCode = new Map();
+        for (const l of defaults)
+            layerByCode.set(l.code, l);
+        for (const l of callbacks.catalog)
+            if (!layerByCode.has(l.code))
+                layerByCode.set(l.code, l);
         const addOption = (layer) => {
             const opt = document.createElement("option");
             opt.value = layer.code;
-            opt.textContent = layer.name;
+            opt.textContent = formatLayerOptionText(layer, controller.getLocale());
             select.appendChild(opt);
             optionByCode.set(layer.code, opt);
         };
@@ -622,8 +1204,20 @@
         }
         const addBtn = document.createElement("button");
         addBtn.type = "button";
-        addBtn.textContent = "新增";
         addBtn.className = "nlsc-btn-primary";
+        const syncTopBarLocale = (locale) => {
+            const msg = getMessages(locale);
+            if (devBadge)
+                devBadge.title = msg.devModeTitle;
+            placeholderOpt.textContent = msg.selectPlaceholder;
+            addBtn.textContent = msg.addBtn;
+            for (const [code, opt] of Array.from(optionByCode.entries())) {
+                const layer = layerByCode.get(code);
+                if (layer)
+                    opt.textContent = formatLayerOptionText(layer, locale);
+            }
+        };
+        syncTopBarLocale(controller.getLocale());
         addRow.appendChild(select);
         addRow.appendChild(addBtn);
         tabPane.appendChild(addRow);
@@ -633,12 +1227,7 @@
         const layerList = document.createElement("div");
         tabPane.appendChild(layerList);
         const rowByCode = new Map();
-        const layerByCode = new Map();
-        for (const l of defaults)
-            layerByCode.set(l.code, l);
-        for (const l of callbacks.catalog)
-            if (!layerByCode.has(l.code))
-                layerByCode.set(l.code, l);
+        const rowRefsByCode = new Map();
         // Drag-and-drop on the ⋮⋮ grip. We keep `draggable=false` on rows by default
         // so clicks on the slider / checkbox / color picker never accidentally
         // initiate a drag; the grip flips draggable on mousedown.
@@ -714,12 +1303,14 @@
                 if (refs.row.parentNode === layerList)
                     layerList.removeChild(refs.row);
                 rowByCode.delete(layer.code);
+                rowRefsByCode.delete(layer.code);
                 if (!optionByCode.has(layer.code))
                     addOption(layer);
             });
             wireRowListeners(layer, controller, refs);
             wireDnD(refs.row, refs.grip, layer.code);
             rowByCode.set(layer.code, refs.row);
+            rowRefsByCode.set(layer.code, refs);
             return refs.row;
         };
         // Initial render in current order.
@@ -739,6 +1330,12 @@
                     layerList.appendChild(row);
             }
         });
+        controller.onLanguageChange((locale) => {
+            syncTopBarLocale(locale);
+            for (const refs of Array.from(rowRefsByCode.values())) {
+                refs.updateLocaleUi(locale);
+            }
+        });
         addBtn.addEventListener("click", () => {
             const code = select.value;
             if (!code)
@@ -756,10 +1353,55 @@
             }
             placeholderOpt.selected = true;
         });
+        renderEyeCareSection(tabPane, controller);
         if (callbacks.boxControls) {
-            renderFloatBoxSection(tabPane, callbacks.boxControls);
+            renderFloatBoxSection(tabPane, controller, callbacks.boxControls);
         }
-        renderTermsLink(tabPane);
+        renderLanguageSection(tabPane, controller);
+        renderTermsLink(tabPane, controller);
+    }
+    /**
+     * "護眼模式" settings section: segmented 4-mode selector synced bidirectionally
+     * with the floating box via [[NlscController]].
+     */
+    function renderEyeCareSection(tabPane, controller) {
+        const section = document.createElement("div");
+        section.className = "nlsc-eyecare-settings";
+        const heading = document.createElement("h4");
+        section.appendChild(heading);
+        const group = document.createElement("div");
+        group.className = "nlsc-eyecare-group";
+        group.setAttribute("role", "group");
+        const desc = document.createElement("div");
+        desc.className = "nlsc-eyecare-desc";
+        const buttons = EYE_CARE_MODES.map((m) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "nlsc-eyecare-btn";
+            btn.dataset.mode = m.id;
+            btn.addEventListener("click", () => controller.setEyeCareMode(m.id));
+            group.appendChild(btn);
+            return btn;
+        });
+        const syncUi = (mode, locale = controller.getLocale()) => {
+            const msg = getMessages(locale);
+            heading.textContent = msg.eyeCareHeading;
+            group.setAttribute("aria-label", msg.eyeCareHeading);
+            for (const btn of buttons) {
+                const btnMode = btn.dataset.mode;
+                const text = getEyeCareText(btnMode, locale);
+                btn.textContent = text.label;
+                btn.title = text.description;
+                btn.setAttribute("aria-pressed", btnMode === mode ? "true" : "false");
+            }
+            desc.textContent = getEyeCareText(mode, locale).description;
+        };
+        syncUi(controller.getEyeCareMode(), controller.getLocale());
+        controller.onEyeCareChange((mode) => syncUi(mode, controller.getLocale()));
+        controller.onLanguageChange((locale) => syncUi(controller.getEyeCareMode(), locale));
+        section.appendChild(group);
+        section.appendChild(desc);
+        tabPane.appendChild(section);
     }
     /**
      * "懸浮視窗" settings section: an enable toggle and an opacity slider that
@@ -767,18 +1409,16 @@
      * existing `.nlsc-toggle` pill switch and `.nlsc-slider` / `.nlsc-value`
      * styles, so no new CSS is required.
      */
-    function renderFloatBoxSection(tabPane, boxControls) {
+    function renderFloatBoxSection(tabPane, controller, boxControls) {
         const section = document.createElement("div");
         section.className = "nlsc-floatbox-settings";
         const heading = document.createElement("h4");
-        heading.textContent = "懸浮視窗";
         section.appendChild(heading);
         // Enable row: pill toggle + label. Mirrors the per-layer `.nlsc-toggle`.
         const enableRow = document.createElement("div");
         enableRow.className = "nlsc-row-header";
         const toggleLabel = document.createElement("label");
         toggleLabel.className = "nlsc-toggle";
-        toggleLabel.title = "顯示／隱藏懸浮視窗";
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         checkbox.checked = boxControls.isEnabled();
@@ -788,7 +1428,6 @@
         toggleLabel.appendChild(toggleSlider);
         const enableText = document.createElement("span");
         enableText.className = "nlsc-name";
-        enableText.textContent = "顯示懸浮視窗";
         enableRow.appendChild(toggleLabel);
         enableRow.appendChild(enableText);
         section.appendChild(enableRow);
@@ -809,11 +1448,19 @@
         slider.max = "100";
         slider.step = "5";
         slider.className = "nlsc-slider";
-        slider.title = "懸浮視窗透明度";
         slider.value = String(Math.round(boxControls.getOpacity() * 100));
         const valueLabel = document.createElement("span");
         valueLabel.className = "nlsc-value";
         valueLabel.textContent = `${slider.value}%`;
+        const syncFloatBoxLocale = (locale) => {
+            const msg = getMessages(locale);
+            heading.textContent = msg.floatBoxHeading;
+            toggleLabel.title = msg.floatBoxToggleTitle;
+            enableText.textContent = msg.floatBoxShowLabel;
+            slider.title = msg.floatBoxOpacityTitle;
+        };
+        syncFloatBoxLocale(controller.getLocale());
+        controller.onLanguageChange((locale) => syncFloatBoxLocale(locale));
         sliderRow.appendChild(slider);
         sliderRow.appendChild(valueLabel);
         section.appendChild(sliderRow);
@@ -821,6 +1468,49 @@
             valueLabel.textContent = `${slider.value}%`;
             boxControls.setOpacity(Number(slider.value) / 100);
         });
+        tabPane.appendChild(section);
+    }
+    function renderLanguageSection(tabPane, controller) {
+        const section = document.createElement("div");
+        section.className = "nlsc-lang-settings";
+        const heading = document.createElement("h4");
+        section.appendChild(heading);
+        const group = document.createElement("div");
+        group.className = "nlsc-lang-group";
+        group.setAttribute("role", "group");
+        const buttons = LANGUAGE_PREFS.map((pref) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "nlsc-lang-btn";
+            btn.dataset.lang = pref;
+            btn.addEventListener("click", () => controller.setLanguagePref(pref));
+            group.appendChild(btn);
+            return btn;
+        });
+        const syncUi = (locale, pref) => {
+            const msg = getMessages(locale);
+            heading.textContent = msg.languageHeading;
+            group.setAttribute("aria-label", msg.languageHeading);
+            for (const btn of buttons) {
+                const btnPref = btn.dataset.lang;
+                btn.setAttribute("aria-pressed", btnPref === pref ? "true" : "false");
+                if (btnPref === "auto") {
+                    btn.textContent = msg.langAutoLabel;
+                    btn.title = msg.langAutoTitle;
+                }
+                else if (btnPref === "zh-TW") {
+                    btn.textContent = msg.langZhTwLabel;
+                    btn.title = msg.langZhTwLabel;
+                }
+                else {
+                    btn.textContent = msg.langEnLabel;
+                    btn.title = msg.langEnLabel;
+                }
+            }
+        };
+        syncUi(controller.getLocale(), controller.getLanguagePref());
+        controller.onLanguageChange((locale, pref) => syncUi(locale, pref));
+        section.appendChild(group);
         tabPane.appendChild(section);
     }
     /** High-contrast presets chosen to remain readable over Waze's dark satellite imagery. */
@@ -841,7 +1531,6 @@
         const swatch = document.createElement("button");
         swatch.type = "button";
         swatch.className = "nlsc-swatch";
-        swatch.title = "顏色";
         const popover = document.createElement("div");
         popover.className = "nlsc-popover";
         const chipRow = document.createElement("div");
@@ -849,7 +1538,6 @@
         const originalChip = document.createElement("button");
         originalChip.type = "button";
         originalChip.className = "nlsc-chip nlsc-chip-original";
-        originalChip.title = "原色";
         originalChip.dataset.color = "";
         chipRow.appendChild(originalChip);
         const presetChips = [];
@@ -868,7 +1556,6 @@
         customRow.className = "nlsc-popover-row";
         const customLabel = document.createElement("span");
         customLabel.className = "nlsc-popover-label";
-        customLabel.textContent = "自訂";
         const colorInput = document.createElement("input");
         colorInput.type = "color";
         colorInput.className = "nlsc-color-input";
@@ -876,6 +1563,13 @@
         customRow.appendChild(customLabel);
         customRow.appendChild(colorInput);
         popover.appendChild(customRow);
+        const updateLocaleUi = (locale) => {
+            const msg = getMessages(locale);
+            swatch.title = msg.colorTitle;
+            originalChip.title = msg.originalColorTitle;
+            customLabel.textContent = msg.customColorLabel;
+        };
+        updateLocaleUi(controller.getLocale());
         const allChips = [originalChip, ...presetChips];
         const updateUi = (color) => {
             const normalized = color ? color.toLowerCase() : null;
@@ -924,7 +1618,7 @@
             if (willOpen)
                 popover.classList.add("open");
         });
-        return { swatch, popover, updateUi };
+        return { swatch, popover, updateUi, updateLocaleUi };
     }
     function renderLayerRow(layer, controller, state, onRemove) {
         const row = document.createElement("div");
@@ -934,12 +1628,10 @@
         const grip = document.createElement("span");
         grip.className = "nlsc-grip";
         grip.textContent = "⋮⋮";
-        grip.title = "拖曳調整順序";
         headerRow.appendChild(grip);
         const nameWrap = document.createElement("div");
         nameWrap.className = "nlsc-name";
         const titleLine = document.createElement("span");
-        titleLine.textContent = layer.title;
         titleLine.className = "nlsc-name-title";
         const codeFormatLine = document.createElement("span");
         codeFormatLine.textContent = `${layer.code} · ${layer.format}`;
@@ -948,7 +1640,6 @@
         nameWrap.appendChild(codeFormatLine);
         const toggleLabel = document.createElement("label");
         toggleLabel.className = "nlsc-toggle";
-        toggleLabel.title = "顯示／隱藏";
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         checkbox.checked = state.visible[layer.code] ?? false;
@@ -968,7 +1659,6 @@
         const aboveBtn = document.createElement("button");
         aboveBtn.type = "button";
         aboveBtn.className = "nlsc-above-btn";
-        aboveBtn.title = "置於物件之上";
         const initialAbove = state.aboveCode === layer.code;
         aboveBtn.setAttribute("aria-pressed", initialAbove ? "true" : "false");
         if (!(state.visible[layer.code] ?? false))
@@ -982,11 +1672,11 @@
                 '<rect x="6.5" y="2" width="7.5" height="7.5" rx="1.4" fill="currentColor"/>' +
                 "</svg>";
         headerRow.appendChild(aboveBtn);
+        let removeBtn = null;
         if (onRemove) {
-            const removeBtn = document.createElement("button");
+            removeBtn = document.createElement("button");
             removeBtn.type = "button";
             removeBtn.textContent = "✕";
-            removeBtn.title = "移除圖層";
             removeBtn.className = "nlsc-remove";
             removeBtn.addEventListener("click", onRemove);
             headerRow.appendChild(removeBtn);
@@ -1009,6 +1699,19 @@
         sliderRow.appendChild(slider);
         sliderRow.appendChild(valueLabel);
         row.appendChild(sliderRow);
+        const updateLocaleUi = (locale) => {
+            const msg = getMessages(locale);
+            grip.title = msg.dragToReorder;
+            titleLine.textContent = formatLayerTitle(layer, locale);
+            titleLine.title = formatLayerTooltip(layer, locale);
+            toggleLabel.title = msg.showHide;
+            aboveBtn.title = msg.pinAboveTitle;
+            if (removeBtn)
+                removeBtn.title = msg.removeLayerTitle;
+            slider.title = msg.layerOpacityTitle;
+            colorCtl.updateLocaleUi(locale);
+        };
+        updateLocaleUi(controller.getLocale());
         checkbox.addEventListener("change", () => {
             controller.setVisible(layer.code, checkbox.checked);
         });
@@ -1020,7 +1723,16 @@
             valueLabel.textContent = `${slider.value}%`;
             controller.setOpacity(layer.code, Number(slider.value) / 100);
         });
-        return { row, grip, checkbox, aboveBtn, slider, valueLabel, updateColorUi: colorCtl.updateUi };
+        return {
+            row,
+            grip,
+            checkbox,
+            aboveBtn,
+            slider,
+            valueLabel,
+            updateColorUi: colorCtl.updateUi,
+            updateLocaleUi,
+        };
     }
     function wireRowListeners(layer, controller, refs) {
         controller.onVisibleChange((code, visible) => {
@@ -1066,12 +1778,16 @@
     /** Deferred-attach budget: retry attaching at most this often, for this long. */
     const ATTACH_RETRY_INTERVAL_MS = 1000;
     const ATTACH_RETRY_DEADLINE_MS = 30000;
-    /** Message shown in place of the row list when no layer is currently visible. */
-    const EMPTY_MESSAGE = "目前沒有顯示中的圖層";
     const NLSC_FLOATBOX_STYLES = `
-.nlsc-floatbox { position: fixed; z-index: 2147483000; min-width: 200px; max-width: 320px; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, #fff); color: inherit; box-shadow: 0 6px 24px rgba(0,0,0,0.28); font-size: 13px; overflow: hidden; }
-.nlsc-floatbox-header { display: flex; align-items: center; gap: 8px; padding: 2px 12px; cursor: move; user-select: none; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); background: rgba(128,128,128,0.08); }
+.nlsc-floatbox { position: fixed; z-index: 2147483000; min-width: 240px; max-width: 360px; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, #fff); color: inherit; box-shadow: 0 6px 24px rgba(0,0,0,0.28); font-size: 15px; overflow: hidden; }
+.nlsc-floatbox-header { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: move; user-select: none; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); background: rgba(128,128,128,0.08); }
 .nlsc-floatbox-title { flex: 1; min-width: 0; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.3; }
+.nlsc-floatbox-eyecare { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.16)); background: rgba(128,128,128,0.04); }
+.nlsc-floatbox-mode { flex: 1; min-width: 0; padding: 4px 6px; border-radius: 5px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; line-height: 1.3; white-space: nowrap; opacity: 0.8; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s; }
+.nlsc-floatbox-mode:hover { opacity: 1; background: rgba(128,128,128,0.12); }
+.nlsc-floatbox-mode.is-active, .nlsc-floatbox-mode[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; opacity: 1; font-weight: 600; }
+.nlsc-floatbox-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(45,108,223,0.35); }
 
 /* Close_Control: a top-right × that hides the box (persisting enabled=false).
    Lives inside the draggable header but is excluded from drag (see wireDrag). */
@@ -1081,24 +1797,35 @@
 .nlsc-floatbox-close:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
 .nlsc-floatbox-close svg { width: 13px; height: 13px; display: block; pointer-events: none; }
 .nlsc-floatbox-rows { padding: 6px 8px; max-height: 320px; overflow-y: auto; }
-.nlsc-floatbox-empty { padding: 8px 4px; opacity: 0.65; text-align: center; }
-.nlsc-floatbox-row { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: 6px; }
+.nlsc-floatbox-empty { padding: 10px 4px; font-size: 14px; opacity: 0.8; text-align: center; }
+.nlsc-floatbox-row { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
 .nlsc-floatbox-row + .nlsc-floatbox-row { border-top: 1px solid var(--hairline, rgba(128,128,128,0.12)); }
-.nlsc-floatbox-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nlsc-floatbox-row.is-hidden .nlsc-floatbox-label { opacity: 0.55; }
+.nlsc-floatbox-toggle { position: relative; display: inline-block; width: 32px; height: 18px; flex-shrink: 0; cursor: pointer; }
+.nlsc-floatbox-toggle input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+.nlsc-floatbox-slider { position: absolute; inset: 0; background-color: rgba(120,120,128,0.32); border-radius: 18px; transition: background-color 0.2s; }
+.nlsc-floatbox-slider::before { content: ""; position: absolute; height: 14px; width: 14px; left: 2px; top: 2px; background-color: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.nlsc-floatbox-toggle input:checked + .nlsc-floatbox-slider { background-color: #34c759; }
+.nlsc-floatbox-toggle input:checked + .nlsc-floatbox-slider::before { transform: translateX(14px); }
+.nlsc-floatbox-toggle input:focus-visible + .nlsc-floatbox-slider { box-shadow: 0 0 0 3px rgba(52,199,89,0.35); }
+.nlsc-floatbox-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; user-select: none; }
 
 /* On_Top_Control: mirrors the sidebar's .nlsc-above-btn "bring to front" glyph.
    Muted by default; orange + opaque when this layer holds the above slot. The
    active look is keyed on both .is-active and aria-pressed="true" so either
-   stays visually correct. */
+   stays visually correct. Hidden in-place while the layer itself is off. */
 .nlsc-floatbox-top { flex-shrink: 0; width: 26px; height: 22px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.35); background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.05s; }
 .nlsc-floatbox-top:hover { opacity: 1; }
 .nlsc-floatbox-top:active { transform: scale(0.94); }
 .nlsc-floatbox-top.is-active, .nlsc-floatbox-top[aria-pressed="true"] { background: #ff9500; border-color: #ff9500; color: #fff; opacity: 1; }
 .nlsc-floatbox-top:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
+.nlsc-floatbox-top:disabled { visibility: hidden; pointer-events: none; }
 .nlsc-floatbox-top svg { width: 14px; height: 14px; display: block; pointer-events: none; }
 
 [wz-theme="dark"] .nlsc-floatbox { background: #1f2024; border-color: rgba(255,255,255,0.12); }
 [wz-theme="dark"] .nlsc-floatbox-header { border-bottom-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); }
+[wz-theme="dark"] .nlsc-floatbox-eyecare { border-bottom-color: rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); }
+[wz-theme="dark"] .nlsc-floatbox-slider { background-color: rgba(120,120,128,0.5); }
 `;
     /**
      * Inline "bring to front" glyph (dim back square + filled front square),
@@ -1143,11 +1870,18 @@
         // element with its persisted opacity/position.
         let element = null;
         let rowsEl = null;
+        let devBadgeEl = null;
+        let closeBtnEl = null;
+        let eyeCareBarEl = null;
+        let eyeCareBtns = [];
         // Deferred-attach interval handle, active only while document.body is absent.
         let attachTimer = null;
         // Enabled-state subscribers (e.g. the sidebar toggle), notified on every
         // transition so the views stay in sync when the box closes via its × button.
         const enabledListeners = new Set();
+        // Per-row element refs for O(1) in-place updates on visibility/above
+        // changes, preserving CSS toggle transitions and preventing dropped clicks.
+        const rowRefsByCode = new Map();
         // Drag state. `dragging` gates pointermove/up so a stray move (or a move
         // after the pointer was released) is ignored. The offset is the distance from
         // the pointer to the box's top-left captured at pointerdown, kept constant
@@ -1173,23 +1907,52 @@
             title.className = "nlsc-floatbox-title";
             title.textContent = "NLSC Overlay";
             header.appendChild(title);
+            if (deps.devMode) {
+                const devBadge = document.createElement("span");
+                devBadge.className = "nlsc-floatbox-dev";
+                devBadge.textContent = "DEV";
+                header.appendChild(devBadge);
+                devBadgeEl = devBadge;
+            }
+            else {
+                devBadgeEl = null;
+            }
             // Close_Control: hides the box (enabled=false). Reopened from the sidebar's
             // "顯示懸浮視窗" toggle, which mirrors this via onEnabledChange.
             const closeBtn = document.createElement("button");
             closeBtn.type = "button";
             closeBtn.className = "nlsc-floatbox-close";
-            closeBtn.title = "關閉懸浮視窗";
-            closeBtn.setAttribute("aria-label", "關閉懸浮視窗");
             closeBtn.innerHTML = CLOSE_GLYPH_SVG;
             closeBtn.addEventListener("click", () => setEnabled(false));
             header.appendChild(closeBtn);
+            closeBtnEl = closeBtn;
+            const eyeCareBar = document.createElement("div");
+            eyeCareBar.className = "nlsc-floatbox-eyecare";
+            eyeCareBar.setAttribute("role", "group");
+            eyeCareBtns = EYE_CARE_MODES.map((m) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "nlsc-floatbox-mode";
+                btn.dataset.mode = m.id;
+                btn.setAttribute("aria-pressed", "false");
+                btn.addEventListener("click", () => controller.setEyeCareMode(m.id));
+                eyeCareBar.appendChild(btn);
+                return btn;
+            });
+            eyeCareBarEl = eyeCareBar;
             // Row container; populated by renderRows() in task 4.1.
             const rows = document.createElement("div");
             rows.className = "nlsc-floatbox-rows";
             el.appendChild(header);
+            el.appendChild(eyeCareBar);
             el.appendChild(rows);
             rowsEl = rows;
+            updateStaticLocaleUi(controller.getLocale());
             wireDrag(header);
+            // Keep rapid toggle clicks or scroll gestures over the floating box from
+            // triggering double-click zoom / wheel zoom on WME's map underneath.
+            el.addEventListener("dblclick", (e) => e.stopPropagation());
+            el.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
             return el;
         }
         function ensureElement() {
@@ -1317,21 +2080,18 @@
             handle.addEventListener("pointercancel", endDrag);
         }
         /**
-         * Rebuild the visible-layer list. The box is a stateless view: every call
-         * reads the live `state` + `getOrder()` rather than caching, so a full
-         * rebuild (the list is at most a handful of rows) keeps the logic trivial
-         * and free of per-row listener bookkeeping. Task 5 calls this from the
-         * controller's onVisibleChange / onAboveChange / onOrderChange subscriptions.
+         * Rebuild the layer list on structural changes (mount or order/add/remove).
+         * Visibility and above-slot updates use [[updateRowVisible]] / [[updateRowAbove]]
+         * to mutate existing row nodes in-place without interrupting transitions.
          */
         function renderRows() {
             if (!rowsEl)
                 return;
             rowsEl.textContent = "";
-            // List = visible layers, in getOrder() order. Catalog misses (no display
-            // metadata to render a name) are skipped (Req 2.1, 2.2).
-            const codes = controller
-                .getOrder()
-                .filter((code) => state.visible[code]);
+            rowRefsByCode.clear();
+            // List = all registered layers in getOrder() order. Catalog misses (no
+            // display metadata to render a name) are skipped.
+            const codes = controller.getOrder();
             let rendered = 0;
             for (const code of codes) {
                 const layer = getLayer(code);
@@ -1340,47 +2100,110 @@
                 rowsEl.appendChild(buildRow(code, layer));
                 rendered++;
             }
-            // Empty state: no visible layer resolved to a row (Req 2.9).
+            // Empty state: no registered layer resolved to a row.
             if (rendered === 0) {
                 const empty = document.createElement("div");
                 empty.className = "nlsc-floatbox-empty";
-                empty.textContent = EMPTY_MESSAGE;
+                empty.textContent = getMessages(controller.getLocale()).floatBoxEmpty;
                 rowsEl.appendChild(empty);
             }
         }
         /**
-         * Build a single row: the layer's title plus one On_Top_Control. The control
-         * reflects whether this layer holds the above slot via `aria-pressed` and an
-         * `is-active` class (Req 2.3, 2.6). Because rows are always rebuilt from the
-         * live `state.aboveCode`, at most one control is ever active (Req 2.7).
+         * Build a single row: visibility pill toggle, layer title, and one
+         * On_Top_Control. Clicking the row label/padding also toggles visibility,
+         * while clicking On_Top_Control only toggles the above slot.
          */
         function buildRow(code, layer) {
+            const locale = controller.getLocale();
+            const msg = getMessages(locale);
+            const layerTitle = formatLayerTitle(layer, locale);
+            const visible = Boolean(state.visible[code]);
             const row = document.createElement("div");
-            row.className = "nlsc-floatbox-row";
+            row.className = visible ? "nlsc-floatbox-row" : "nlsc-floatbox-row is-hidden";
+            const toggleLabel = document.createElement("label");
+            toggleLabel.className = "nlsc-floatbox-toggle";
+            toggleLabel.title = msg.showHide;
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.className = "nlsc-floatbox-checkbox";
+            checkbox.checked = visible;
+            checkbox.setAttribute("aria-label", msg.showHideLayer(layerTitle));
+            checkbox.addEventListener("change", () => {
+                controller.setVisible(code, checkbox.checked);
+            });
+            const toggleSlider = document.createElement("span");
+            toggleSlider.className = "nlsc-floatbox-slider";
+            toggleLabel.appendChild(checkbox);
+            toggleLabel.appendChild(toggleSlider);
+            row.appendChild(toggleLabel);
             const label = document.createElement("span");
             label.className = "nlsc-floatbox-label";
-            label.textContent = layer.title;
-            label.title = layer.title;
+            label.textContent = layerTitle;
+            label.title = formatLayerTooltip(layer, locale);
             row.appendChild(label);
             const active = state.aboveCode === code;
             const topBtn = document.createElement("button");
             topBtn.type = "button";
             topBtn.className = active ? "nlsc-floatbox-top is-active" : "nlsc-floatbox-top";
-            topBtn.title = "置於物件之上";
+            topBtn.title = msg.pinAboveTitle;
             topBtn.setAttribute("aria-pressed", active ? "true" : "false");
+            topBtn.disabled = !visible;
             topBtn.innerHTML = ABOVE_GLYPH_SVG;
             topBtn.addEventListener("click", () => {
-                // Defensive guard: ignore activations targeting a layer that is no longer
-                // visible — leave the above slot and the list unchanged (Req 2.10).
+                // Defensive guard: ignore activations targeting a hidden layer.
                 if (!state.visible[code])
                     return;
-                // Toggle: pin when this layer isn't the pinned one, release when it is.
-                // The controller's radio logic demotes any previously-pinned layer; the
-                // box repaints purely off onAboveChange (Req 2.4, 2.5).
                 controller.setAbove(code, state.aboveCode !== code);
             });
+            row.addEventListener("click", (e) => {
+                const target = e.target;
+                if (target && (toggleLabel.contains(target) || topBtn.contains(target)))
+                    return;
+                controller.setVisible(code, !Boolean(state.visible[code]));
+            });
             row.appendChild(topBtn);
+            rowRefsByCode.set(code, { row, checkbox, topBtn });
             return row;
+        }
+        function updateRowVisible(code, visible) {
+            const refs = rowRefsByCode.get(code);
+            if (!refs)
+                return;
+            refs.checkbox.checked = visible;
+            refs.row.classList.toggle("is-hidden", !visible);
+            refs.topBtn.disabled = !visible;
+        }
+        function updateRowAbove(code, above) {
+            const refs = rowRefsByCode.get(code);
+            if (!refs)
+                return;
+            refs.topBtn.classList.toggle("is-active", above);
+            refs.topBtn.setAttribute("aria-pressed", above ? "true" : "false");
+        }
+        function updateStaticLocaleUi(locale) {
+            const msg = getMessages(locale);
+            if (devBadgeEl)
+                devBadgeEl.title = msg.devModeTitle;
+            if (closeBtnEl) {
+                closeBtnEl.title = msg.floatBoxCloseTitle;
+                closeBtnEl.setAttribute("aria-label", msg.floatBoxCloseTitle);
+            }
+            if (eyeCareBarEl) {
+                eyeCareBarEl.setAttribute("aria-label", msg.eyeCareHeading);
+            }
+            for (const btn of eyeCareBtns) {
+                const mode = btn.dataset.mode;
+                const text = getEyeCareText(mode, locale);
+                btn.textContent = text.label;
+                btn.title = `${text.label} — ${text.description}`;
+            }
+        }
+        function updateEyeCareUi(mode) {
+            for (const btn of eyeCareBtns) {
+                const active = btn.dataset.mode === mode;
+                btn.classList.toggle("is-active", active);
+                btn.setAttribute("aria-pressed", active ? "true" : "false");
+            }
         }
         /**
          * Build (once) and attach the box to its root. Idempotent: re-calling while
@@ -1396,6 +2219,8 @@
                 target.appendChild(element);
             applyOpacity();
             applyPosition();
+            updateStaticLocaleUi(controller.getLocale());
+            updateEyeCareUi(controller.getEyeCareMode());
             renderRows();
             return true;
         }
@@ -1463,23 +2288,27 @@
             stopRetry();
             unmount();
             enabledListeners.clear();
+            rowRefsByCode.clear();
+            eyeCareBtns = [];
+            devBadgeEl = null;
+            closeBtnEl = null;
+            eyeCareBarEl = null;
             element = null;
             rowsEl = null;
         }
         // Live sync (Req 8): the box and the sidebar are peer views over the same
-        // controller, so every change broadcasts to both regardless of origin. A full
-        // renderRows() rebuild keeps each view honest:
-        //   • onVisibleChange — add/remove rows as layers show/hide (Req 8.1, 8.2),
-        //     and restore the pinned row's active look when a hidden pinned layer
-        //     reappears (Req 8.5, 8.6).
-        //   • onAboveChange   — repaint active/inactive controls; a pin from either
-        //     view is mirrored in the other (Req 8.3, 8.4).
-        //   • onOrderChange   — keep row order matching getOrder() (Req 2.1).
-        // These fire whether or not the box is mounted; renderRows() no-ops when the
-        // row container is absent, so an unmounted box stays inert.
-        controller.onVisibleChange(() => renderRows());
-        controller.onAboveChange(() => renderRows());
+        // controller, so every change broadcasts to both regardless of origin.
+        // Visibility and above-slot updates mutate existing row nodes in-place so
+        // CSS transitions and pointer interactions aren't interrupted; order changes
+        // rebuild the row list.
+        controller.onVisibleChange((code, visible) => updateRowVisible(code, visible));
+        controller.onAboveChange((code, above) => updateRowAbove(code, above));
         controller.onOrderChange(() => renderRows());
+        controller.onEyeCareChange((mode) => updateEyeCareUi(mode));
+        controller.onLanguageChange((locale) => {
+            updateStaticLocaleUi(locale);
+            renderRows();
+        });
         // Mount immediately when enabled so the box appears without opening the
         // settings panel (Req 1.4). If document.body isn't ready, defer with retry.
         if (state.floatBox.enabled) {
@@ -1502,13 +2331,16 @@
      * listeners fan changes back out so each UI surface mirrors the others.
      */
     class NlscController {
-        constructor(state, bindings) {
+        constructor(state, bindings, detectedLocale) {
             this.state = state;
+            this.detectedLocale = detectedLocale;
             this.visListeners = [];
             this.opListeners = [];
             this.colorListeners = [];
             this.aboveListeners = [];
             this.orderListeners = [];
+            this.eyeCareListeners = [];
+            this.languageListeners = [];
             this.byCode = new Map(bindings.map((b) => [b.layer.code, b]));
         }
         setVisible(code, visible) {
@@ -1587,6 +2419,22 @@
         getOrder() {
             return this.state.layerOrder;
         }
+        getEyeCareMode() {
+            return this.state.eyeCareMode ?? "off";
+        }
+        setEyeCareMode(mode) {
+            if (!isEyeCareMode(mode))
+                return;
+            if (this.getEyeCareMode() === mode)
+                return;
+            this.state.eyeCareMode = mode;
+            for (const b of this.byCode.values()) {
+                b.setLayerColor(this.state.color[b.layer.code] ?? null);
+            }
+            saveState(this.state);
+            for (const fn of this.eyeCareListeners)
+                fn(mode);
+        }
         /**
          * Replace the stacking order. Unknown codes (no registered binding) are
          * dropped. No-op if the resulting array matches the current order, which
@@ -1616,6 +2464,42 @@
         onOrderChange(handler) {
             this.orderListeners.push(handler);
         }
+        onEyeCareChange(handler) {
+            this.eyeCareListeners.push(handler);
+        }
+        getLanguagePref() {
+            return this.state.language ?? "auto";
+        }
+        getDetectedLocale() {
+            return this.detectedLocale;
+        }
+        getLocale() {
+            return resolveLocale(this.getLanguagePref(), this.detectedLocale);
+        }
+        setLanguagePref(pref) {
+            if (!isLanguagePref(pref))
+                return;
+            if (this.getLanguagePref() === pref)
+                return;
+            this.state.language = pref;
+            saveState(this.state);
+            const resolved = this.getLocale();
+            for (const fn of this.languageListeners)
+                fn(resolved, pref);
+        }
+        setDetectedLocale(locale) {
+            const prev = this.getLocale();
+            this.detectedLocale = locale;
+            const next = this.getLocale();
+            if (next !== prev) {
+                const pref = this.getLanguagePref();
+                for (const fn of this.languageListeners)
+                    fn(next, pref);
+            }
+        }
+        onLanguageChange(handler) {
+            this.languageListeners.push(handler);
+        }
     }
     function arraysEqual(a, b) {
         if (a.length !== b.length)
@@ -1624,93 +2508,6 @@
             if (a[i] !== b[i])
                 return false;
         return true;
-    }
-
-    /**
-     * Per-layer color tinting via SVG `<feColorMatrix>`.
-     *
-     * NLSC's TOWN/CITY/etc. boundary tiles are pre-rendered PNGs with black
-     * strokes on a transparent background — server-side recoloring is impossible
-     * and canvas pixel manipulation would require CORS headers NLSC does not send
-     * (tainted canvas, broken tiles). Applying an SVG filter to the OpenLayers
-     * layer `<div>` recolors every visible pixel while preserving alpha, so
-     * anti-aliased edges stay smooth and only the stroke color changes.
-     *
-     * The matrix `[0 0 0 0 R; 0 0 0 0 G; 0 0 0 0 B; 0 0 0 1 0]` discards the input
-     * RGB and emits the constant chosen color; the alpha row is identity, so
-     * transparent pixels stay transparent.
-     */
-    const SVG_NS = "http://www.w3.org/2000/svg";
-    const DEFS_ID = "nlsc-tint-defs";
-    let defsEl = null;
-    function ensureDefs() {
-        if (defsEl && defsEl.isConnected)
-            return defsEl;
-        const existing = document.getElementById(DEFS_ID);
-        if (existing && existing instanceof SVGSVGElement) {
-            const defs = existing.querySelector("defs");
-            if (defs) {
-                defsEl = defs;
-                return defsEl;
-            }
-        }
-        const svg = document.createElementNS(SVG_NS, "svg");
-        svg.id = DEFS_ID;
-        svg.setAttribute("width", "0");
-        svg.setAttribute("height", "0");
-        svg.setAttribute("aria-hidden", "true");
-        svg.style.position = "absolute";
-        svg.style.width = "0";
-        svg.style.height = "0";
-        svg.style.overflow = "hidden";
-        const defs = document.createElementNS(SVG_NS, "defs");
-        svg.appendChild(defs);
-        document.body.appendChild(svg);
-        defsEl = defs;
-        return defsEl;
-    }
-    function filterId(code) {
-        return `nlsc-tint-${code.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-    }
-    function hexToRgbFloat(hex) {
-        const m = /^#([0-9a-fA-F]{6})$/.exec(hex);
-        if (!m)
-            return null;
-        const n = parseInt(m[1], 16);
-        return [((n >> 16) & 0xff) / 255, ((n >> 8) & 0xff) / 255, (n & 0xff) / 255];
-    }
-    /**
-     * Returns the CSS `filter` value to apply (e.g., `url(#nlsc-tint-TOWN)`) for
-     * the given color, or an empty string when no tint should be applied. The
-     * SVG `<filter>` node is created/updated as a side effect.
-     */
-    function filterForColor(code, color) {
-        if (!color)
-            return "";
-        const rgb = hexToRgbFloat(color);
-        if (!rgb)
-            return "";
-        const id = filterId(code);
-        const defs = ensureDefs();
-        let filter = defs.querySelector(`#${CSS.escape(id)}`);
-        let matrix = null;
-        if (!filter) {
-            filter = document.createElementNS(SVG_NS, "filter");
-            filter.id = id;
-            filter.setAttribute("color-interpolation-filters", "sRGB");
-            matrix = document.createElementNS(SVG_NS, "feColorMatrix");
-            matrix.setAttribute("type", "matrix");
-            filter.appendChild(matrix);
-            defs.appendChild(filter);
-        }
-        else {
-            matrix = filter.querySelector("feColorMatrix");
-        }
-        if (matrix) {
-            const [r, g, b] = rgb;
-            matrix.setAttribute("values", `0 0 0 0 ${r}  0 0 0 0 ${g}  0 0 0 0 ${b}  0 0 0 1 0`);
-        }
-        return `url(#${id})`;
     }
 
     /**
@@ -1773,6 +2570,86 @@
         }
     }
 
+    /** WME hostnames permitted by the userscript's `@match` rules in metablock.json. */
+    const ALLOWED_WME_HOSTS = new Set([
+        "www.waze.com",
+        "beta.waze.com",
+    ]);
+    /** Returns true if `hostname` is a supported WME host. */
+    function isAllowedWmeHost(hostname) {
+        return ALLOWED_WME_HOSTS.has(hostname);
+    }
+
+    const DEV_WORD_RE = /\bdev\b/i;
+    const REQUIRE_FILE_RE = /@require\s+file:\/\//i;
+    function hasFileRequire(list) {
+        return Array.isArray(list) && list.some((entry) => entry.startsWith("file://"));
+    }
+    /**
+     * Determine whether the userscript is running in local development / test mode.
+     */
+    function detectDevMode(input) {
+        if (input.buildDev === true)
+            return true;
+        const { gmInfo } = input;
+        if (gmInfo) {
+            const name = gmInfo.script?.name;
+            if (typeof name === "string" && DEV_WORD_RE.test(name))
+                return true;
+            const version = gmInfo.script?.version;
+            if (typeof version === "string" && DEV_WORD_RE.test(version))
+                return true;
+            if (typeof gmInfo.scriptMetaStr === "string" &&
+                REQUIRE_FILE_RE.test(gmInfo.scriptMetaStr)) {
+                return true;
+            }
+            if (hasFileRequire(gmInfo.script?.requires) ||
+                hasFileRequire(gmInfo.script?.options?.override?.use_requires)) {
+                return true;
+            }
+        }
+        if (typeof input.pageWindow?.__harnessGmFetch__ === "function")
+            return true;
+        return false;
+    }
+
+    /**
+     * OGC WMTS `GoogleMapsCompatible` (urn:ogc:def:crs:EPSG::3857) ground
+     * resolution at z=0 in meters/pixel (256px tiles):
+     *   ScaleDenominator(0) * 0.00028 = 559082264.0287178 * 0.00028 ≈ 156543.0339280410
+     */
+    const WEB_MERCATOR_RES_Z0 = 156543.0339280410;
+    /** Deepest zoom level supported by the Waze Map Editor (WME) map view. */
+    const WME_MAX_ZOOM = 22;
+    /**
+     * Build the geometric progression `res(z) = WEB_MERCATOR_RES_Z0 / 2^z` for
+     * `z = 0..maxZoom` inclusive. Must always start at `z = 0` because OpenLayers
+     * 2.x keys `serverResolutions[i]` directly to URL `${z}` index `i`.
+     */
+    function buildResolutions(maxZoom) {
+        const out = [];
+        for (let z = 0; z <= maxZoom; z++) {
+            out.push(WEB_MERCATOR_RES_Z0 / Math.pow(2, z));
+        }
+        return out;
+    }
+    /**
+     * Build the OpenLayers 2.x XYZ resolution config so NLSC tiles remain active
+     * and client-upscale cleanly up to WME's zoom 22 without requesting 404 tiles
+     * past `serverMaxZoom`.
+     */
+    function buildLayerResolutionConfig(serverMaxZoom, editorMaxZoom = WME_MAX_ZOOM) {
+        const clientMaxZoom = Math.max(editorMaxZoom, serverMaxZoom);
+        const resolutions = buildResolutions(clientMaxZoom);
+        const serverResolutions = buildResolutions(serverMaxZoom);
+        return {
+            resolutions,
+            serverResolutions,
+            numZoomLevels: resolutions.length,
+            alwaysInRange: true,
+        };
+    }
+
     /// <reference types="wme-sdk-typings" />
     /**
      * WME NLSC Overlay — Entry point
@@ -1788,9 +2665,15 @@
         // WME SDK is never in nested frames; bail to avoid noise.
         if (window.top !== window.self)
             return;
-        if (window.location.hostname !== "www.waze.com")
+        if (!isAllowedWmeHost(window.location.hostname))
             return;
-        console.log(`[${SCRIPT_ID}] loaded`);
+        const uw = window.unsafeWindow ?? window;
+        const isDev = detectDevMode({
+            buildDev: typeof __SCRIPT_DEV__ === "boolean" ? __SCRIPT_DEV__ : false,
+            gmInfo: typeof GM_info === "object" && GM_info !== null ? GM_info : undefined,
+            pageWindow: uw,
+        });
+        console.log(`[${SCRIPT_ID}] loaded${isDev ? " (dev mode)" : ""}`);
         // Under Tampermonkey, `window` is a sandboxed proxy and the WME globals
         // (`SDK_INITIALIZED`, `getWmeSdk`, `OL`, `W`) only live on the real page
         // window, which `@grant unsafeWindow` exposes as `unsafeWindow`. Direct
@@ -1798,7 +2681,6 @@
         // script awaits `undefined` (resolves to `undefined`), then `getWmeSdk`
         // is `undefined` and the script throws before reaching `registerScriptTab`
         // — the userscript silently fails to add its tab.
-        const uw = window.unsafeWindow ?? window;
         await uw.SDK_INITIALIZED;
         const sdk = uw.getWmeSdk({ scriptId: SCRIPT_ID, scriptName: SCRIPT_NAME });
         console.log(`[${SCRIPT_ID}] wme ready`, sdk);
@@ -1813,34 +2695,29 @@
             return;
         }
         const state = loadState();
-        // Web-mercator ground resolution (m/pixel) at z=0 for 256px tiles. This is
-        // the OL 2.x spherical-mercator default and matches NLSC's GoogleMapsCompatible
-        // ScaleDenominator at z=0 (≈ 559082264 * 0.00028 m).
-        const WEB_MERCATOR_RES_Z0 = 156543.0339280410;
-        // OL 2.x XYZ keys `serverResolutions[i]` to OL zoom `i` (0-based) and fills
-        // the URL's `${z}` placeholder with that same index. So the array must always
-        // start at z=0 — if we started at `minZoom`, OL would render the server's
-        // z=minZoom tile at OL zoom 0 and request URL `…/0/y/x`, scrambling tiles.
-        const buildServerResolutions = (maxZoom) => {
-            const out = [];
-            for (let z = 0; z <= maxZoom; z++) {
-                out.push(WEB_MERCATOR_RES_Z0 / Math.pow(2, z));
-            }
-            return out;
+        // Per-tile filters are injected via `<style id="nlsc-eyecare-styles">`
+        // targeting individual 256x256 NLSC `<img>` nodes rather than `tileLayer.div`
+        // so Chromium never allocates oversized filter textures when OL2 pans
+        // `layerContainerDiv`, and clears any leftover container-level filter.
+        const activeLayerColors = new Map();
+        const refreshFilterStyles = () => {
+            syncEyeCareStyles(state.eyeCareMode ?? "off", activeLayerColors);
         };
-        // OL 2.x layers create `this.div` during initialize, so `.div` is available
-        // immediately after construction — we can apply the SVG tint filter before
-        // the layer is even added to the map.
         const applyFilter = (tileLayer, code, color) => {
-            const div = tileLayer.div;
-            if (!div)
-                return;
-            div.style.filter = filterForColor(code, color);
+            const div = tileLayer?.div;
+            if (div && div.style.filter) {
+                div.style.filter = "";
+            }
+            activeLayerColors.set(code, color);
+            refreshFilterStyles();
         };
         // OL tile layers indexed by NLSC code so the restacker can look them up
         // without scanning olMap.layers. Defaults + user-added entries both register
         // here via createTileLayer.
         const tileLayersByCode = new Map();
+        const activatedLayers = new Set();
+        const pendingVisTimers = new Map();
+        let syncingCheckbox = false;
         // Re-stack every NLSC overlay around the editor band (algorithm lives in
         // ./restack so it can be unit-tested). Called at startup, on order changes,
         // and on olMap addlayer/removelayer events further below. At most one layer
@@ -1862,22 +2739,76 @@
                 opacity,
                 visibility: visible,
                 attribution: layer.attribution,
-                // `serverResolutions` lists the resolutions the server actually publishes.
-                // When WME's map zooms past the layer's real cap, OL clamps to the highest
-                // server resolution and upscales that tile, avoiding 404s on non-existent
-                // deeper zoom levels. `transitionEffect: 'resize'` smooths the upscale.
-                serverResolutions: buildServerResolutions(layer.maxZoom),
-                transitionEffect: "resize",
+                // Extend client resolutions to WME's zoom 22 while capping `serverResolutions`
+                // at the server's published `maxZoom` so OL2 upscales z=19 tiles at z=20..22
+                // without dropping out of range or issuing 404s.
+                ...buildLayerResolutionConfig(layer.maxZoom),
             });
             tileLayer.nlscCode = layer.code;
             olMap.addLayer(tileLayer);
             tileLayersByCode.set(layer.code, tileLayer);
+            if (visible)
+                activatedLayers.add(layer.code);
             applyFilter(tileLayer, layer.code, color);
             return tileLayer;
         };
+        // Track which checkbox names we successfully registered with the SDK, so
+        // remove/setChecked calls don't blow up on names the SDK never accepted.
+        const registeredCheckboxes = new Set();
+        const safeAddCheckbox = (name, isChecked) => {
+            try {
+                sdk.LayerSwitcher.addLayerCheckbox({ name, isChecked });
+                registeredCheckboxes.add(name);
+            }
+            catch (err) {
+                // Most common cause: InvalidStateError on a duplicate name. The sidebar
+                // row is the primary UI surface, so we keep going rather than aborting.
+                console.warn(`[${SCRIPT_ID}] addLayerCheckbox(${name}) failed`, err);
+            }
+        };
+        // Instant visual toggle before paint, followed by coalesced async commit
+        // of OpenLayers tile loading and WME LayerSwitcher sync so rapid clicks in
+        // the floating box / sidebar never block on synchronous map/UI redraws.
+        const scheduleLayerVisibilityCommit = (layer, tileLayer, visible) => {
+            const div = tileLayer.div;
+            if (div) {
+                if (!visible) {
+                    div.style.display = "none";
+                }
+                else if (activatedLayers.has(layer.code)) {
+                    div.style.display = "";
+                }
+            }
+            if (pendingVisTimers.has(layer.code))
+                return;
+            const timer = setTimeout(() => {
+                pendingVisTimers.delete(layer.code);
+                if (tileLayersByCode.get(layer.code) !== tileLayer)
+                    return;
+                const want = Boolean(state.visible[layer.code]);
+                if (want)
+                    activatedLayers.add(layer.code);
+                tileLayer.setVisibility(want);
+                if (registeredCheckboxes.has(layer.name)) {
+                    syncingCheckbox = true;
+                    try {
+                        if (sdk.LayerSwitcher.isLayerCheckboxChecked?.({ name: layer.name }) !== want) {
+                            sdk.LayerSwitcher.setLayerCheckboxChecked({ name: layer.name, isChecked: want });
+                        }
+                    }
+                    catch {
+                        // checkbox may have been removed; ignore.
+                    }
+                    finally {
+                        syncingCheckbox = false;
+                    }
+                }
+            }, 0);
+            pendingVisTimers.set(layer.code, timer);
+        };
         const bindingFor = (layer, tileLayer) => ({
             layer,
-            setLayerVisible: (v) => tileLayer.setVisibility(v),
+            setLayerVisible: (v) => scheduleLayerVisibilityCommit(layer, tileLayer, v),
             setLayerOpacity: (o) => tileLayer.setOpacity(o),
             setLayerColor: (c) => applyFilter(tileLayer, layer.code, c),
         });
@@ -1894,21 +2825,19 @@
         });
         uw.__nlscLayers = defaultEntries;
         console.log(`[${SCRIPT_ID}] registered ${defaultEntries.length} default NLSC tile layers`);
-        const controller = new NlscController(state, defaultEntries.map(({ layer, tileLayer }) => bindingFor(layer, tileLayer)));
-        // Track which checkbox names we successfully registered with the SDK, so
-        // remove/setChecked calls don't blow up on names the SDK never accepted.
-        const registeredCheckboxes = new Set();
-        const safeAddCheckbox = (name, isChecked) => {
-            try {
-                sdk.LayerSwitcher.addLayerCheckbox({ name, isChecked });
-                registeredCheckboxes.add(name);
-            }
-            catch (err) {
-                // Most common cause: InvalidStateError on a duplicate name. The sidebar
-                // row is the primary UI surface, so we keep going rather than aborting.
-                console.warn(`[${SCRIPT_ID}] addLayerCheckbox(${name}) failed`, err);
-            }
-        };
+        const detectedLocale = detectWmeLocale(sdk, uw);
+        const controller = new NlscController(state, defaultEntries.map(({ layer, tileLayer }) => bindingFor(layer, tileLayer)), detectedLocale);
+        try {
+            sdk.Events.on({
+                eventName: "wme-user-settings-changed",
+                eventHandler: () => controller.setDetectedLocale(detectWmeLocale(sdk, uw)),
+            });
+        }
+        catch {
+            // Settings events may be omitted by mock SDK stubs.
+        }
+        refreshFilterStyles();
+        controller.onEyeCareChange(() => refreshFilterStyles());
         for (const { layer } of defaultEntries) {
             safeAddCheckbox(layer.name, state.visible[layer.code] ?? false);
         }
@@ -1935,19 +2864,17 @@
         // for both seed defaults and catalog layers. User layers added at runtime via
         // addUserLayer are catalog layers and so are already present in this map.
         const layerByCode = new Map();
-        for (const l of NLSC_LAYERS)
+        const layerByName = new Map();
+        for (const l of NLSC_LAYERS) {
             layerByCode.set(l.code, l);
-        for (const l of catalog)
+            layerByName.set(l.name, l);
+        }
+        for (const l of catalog) {
             if (!layerByCode.has(l.code))
                 layerByCode.set(l.code, l);
-        // Construct the floating layer box. It mounts immediately when
-        // state.floatBox.enabled is true (with a deferred-attach retry if
-        // document.body isn't ready yet), so no explicit mount call is needed.
-        const box = createFloatingBox({
-            controller,
-            state,
-            getLayer: (code) => layerByCode.get(code),
-        });
+            if (!layerByName.has(l.name))
+                layerByName.set(l.name, l);
+        }
         const registerCatalogLayer = (layer, visible, opacity, color) => {
             const tileLayer = createTileLayer(layer, visible, opacity, color);
             controller.addBinding(bindingFor(layer, tileLayer));
@@ -1964,28 +2891,32 @@
             const color = state.color[code] ?? null;
             registerCatalogLayer(layer, visible, opacity, color);
         }
-        // Resolve a layer (default or catalog) by checkbox name / code for bidirectional sync.
-        const allKnownLayers = () => [...NLSC_LAYERS, ...catalog];
         sdk.Events.on({
             eventName: "wme-layer-checkbox-toggled",
             eventHandler: ({ checked, name }) => {
-                const layer = allKnownLayers().find((l) => l.name === name);
+                if (syncingCheckbox)
+                    return;
+                const layer = layerByName.get(name);
                 if (!layer)
                     return;
                 controller.setVisible(layer.code, checked);
             },
         });
-        controller.onVisibleChange((code, visible) => {
-            const layer = allKnownLayers().find((l) => l.code === code);
-            if (!layer || !registeredCheckboxes.has(layer.name))
+        // Re-entry guard: every `setLayerIndex` call we make inside restackAll
+        // fires a `changelayer` event, which we also subscribe to below. Without
+        // this flag we'd loop forever as soon as the first restack runs.
+        let restacking = false;
+        const guardedRestack = () => {
+            if (restacking)
                 return;
+            restacking = true;
             try {
-                sdk.LayerSwitcher.setLayerCheckboxChecked({ name: layer.name, isChecked: visible });
+                restackAll();
             }
-            catch {
-                // checkbox may have been removed; ignore.
+            finally {
+                restacking = false;
             }
-        });
+        };
         const seedDefaultCodes = new Set(NLSC_LAYERS.map((l) => l.code));
         const addUserLayer = (code) => {
             if (tileLayersByCode.has(code))
@@ -2007,16 +2938,23 @@
             }
             state.visible[code] = visible;
             state.opacity[code] = opacity;
-            // New layers slot in at the top of the stack (sidebar top).
-            state.layerOrder = [code, ...state.layerOrder.filter((c) => c !== code)];
+            // New layers slot in at the top of the stack (sidebar + floatbox top).
+            // Route through controller.setOrder so peer views (floatbox) repaint too.
+            controller.setOrder([code, ...state.layerOrder.filter((c) => c !== code)]);
             saveState(state);
-            restackAll();
+            guardedRestack();
             return layer;
         };
         const removeUserLayer = (code) => {
             const tileLayer = tileLayersByCode.get(code);
             if (!tileLayer)
                 return;
+            const pendingTimer = pendingVisTimers.get(code);
+            if (pendingTimer !== undefined) {
+                clearTimeout(pendingTimer);
+                pendingVisTimers.delete(code);
+            }
+            activatedLayers.delete(code);
             olMap.removeLayer(tileLayer);
             tileLayersByCode.delete(code);
             const layer = catalog.find((l) => l.code === code) ??
@@ -2030,18 +2968,24 @@
                 }
                 registeredCheckboxes.delete(layer.name);
             }
+            if (state.aboveCode === code) {
+                controller.setAbove(code, false);
+            }
             controller.removeBinding(code);
             state.userLayers = state.userLayers.filter((c) => c !== code);
-            state.layerOrder = state.layerOrder.filter((c) => c !== code);
             delete state.visible[code];
             delete state.opacity[code];
             delete state.color[code];
+            activeLayerColors.delete(code);
+            refreshFilterStyles();
             // Suppress auto-re-registration on next load for hardcoded seed defaults.
             if (seedDefaultCodes.has(code) && !state.removedDefaults.includes(code)) {
                 state.removedDefaults.push(code);
             }
+            // Route through controller.setOrder so peer views (floatbox) drop the row.
+            controller.setOrder(state.layerOrder.filter((c) => c !== code));
             saveState(state);
-            restackAll();
+            guardedRestack();
         };
         // Reconcile persisted order against what's actually registered. Drop any
         // stale codes (catalog layer that no longer exists), and prepend newly-
@@ -2064,21 +3008,6 @@
                 ...state.layerOrder.filter((c) => registeredCodes.has(c)),
             ];
         }
-        // Re-entry guard: every `setLayerIndex` call we make inside restackAll
-        // fires a `changelayer` event, which we also subscribe to below. Without
-        // this flag we'd loop forever as soon as the first restack runs.
-        let restacking = false;
-        const guardedRestack = () => {
-            if (restacking)
-                return;
-            restacking = true;
-            try {
-                restackAll();
-            }
-            finally {
-                restacking = false;
-            }
-        };
         saveState(state);
         guardedRestack();
         controller.onOrderChange(() => guardedRestack());
@@ -2120,12 +3049,21 @@
         // on `pagehide`.
         const safetyTimer = setInterval(() => scheduleRestack("safety-tick"), 2000);
         window.addEventListener("pagehide", () => clearInterval(safetyTimer));
+        // Construct the floating layer box after layerOrder reconciliation so
+        // controller.getOrder() already contains all registered layers on mount.
+        const box = createFloatingBox({
+            controller,
+            state,
+            getLayer: (code) => layerByCode.get(code),
+            devMode: isDev,
+        });
         const { tabLabel, tabPane } = await sdk.Sidebar.registerScriptTab();
         renderSidebar(tabLabel, tabPane, NLSC_LAYERS, controller, state, {
             catalog,
             addUserLayer,
             removeUserLayer,
             version: SCRIPT_VERSION,
+            devMode: isDev,
             boxControls: box.controls,
         });
     })();
