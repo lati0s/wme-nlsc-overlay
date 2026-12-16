@@ -824,3 +824,31 @@ describe("off-screen persisted position is clamped into the viewport on mount (R
     expect(box()!.style.top).toBe("0px");
   });
 });
+
+describe("devMode badge in floatbox header", () => {
+  it("renders .nlsc-floatbox-dev badge when devMode is true and omits it otherwise", () => {
+    const state = makeState({ enabled: true });
+    const layer = makeLayer("EMAP5", "EMAP5");
+    const controller = makeController(state, [layer]);
+
+    const devRoot = document.createElement("div");
+    createFloatingBox({
+      controller,
+      state,
+      getLayer: (code) => (code === layer.code ? layer : undefined),
+      root: devRoot,
+      devMode: true,
+    });
+    const devBadge = devRoot.querySelector(".nlsc-floatbox-header .nlsc-floatbox-dev");
+    expect(devBadge?.textContent).toBe("DEV");
+
+    const prodRoot = document.createElement("div");
+    createFloatingBox({
+      controller,
+      state,
+      getLayer: (code) => (code === layer.code ? layer : undefined),
+      root: prodRoot,
+    });
+    expect(prodRoot.querySelector(".nlsc-floatbox-header .nlsc-floatbox-dev")).toBeNull();
+  });
+});

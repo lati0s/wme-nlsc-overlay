@@ -25,6 +25,8 @@ export interface FloatingBoxDeps {
   getLayer: (code: string) => NlscLayer | undefined;
   /** Where to attach. Defaults to document.body. Injectable for tests. */
   root?: HTMLElement;
+  /** Whether the script is running in local development / test mode. */
+  devMode?: boolean;
 }
 
 /** Imperative handle the settings panel drives. */
@@ -68,6 +70,7 @@ const NLSC_FLOATBOX_STYLES = `
 .nlsc-floatbox { position: fixed; z-index: 2147483000; min-width: 200px; max-width: 320px; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, #fff); color: inherit; box-shadow: 0 6px 24px rgba(0,0,0,0.28); font-size: 13px; overflow: hidden; }
 .nlsc-floatbox-header { display: flex; align-items: center; gap: 8px; padding: 2px 12px; cursor: move; user-select: none; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); background: rgba(128,128,128,0.08); }
 .nlsc-floatbox-title { flex: 1; min-width: 0; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.3; }
 
 /* Close_Control: a top-right × that hides the box (persisting enabled=false).
    Lives inside the draggable header but is excluded from drag (see wireDrag). */
@@ -180,6 +183,14 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     title.className = "nlsc-floatbox-title";
     title.textContent = "NLSC Overlay";
     header.appendChild(title);
+
+    if (deps.devMode) {
+      const devBadge = document.createElement("span");
+      devBadge.className = "nlsc-floatbox-dev";
+      devBadge.title = "開發測試模式 (Dev Mode)";
+      devBadge.textContent = "DEV";
+      header.appendChild(devBadge);
+    }
 
     // Close_Control: hides the box (enabled=false). Reopened from the sidebar's
     // "顯示懸浮視窗" toggle, which mirrors this via onEnabledChange.

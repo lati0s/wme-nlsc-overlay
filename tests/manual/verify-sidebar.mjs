@@ -14,7 +14,7 @@ if (!ctx) {
 }
 
 const page =
-  ctx.pages().find((p) => /www\.waze\.com\/.*editor/.test(p.url())) ??
+  ctx.pages().find((p) => /(?:www|beta)\.waze\.com\/.*editor/.test(p.url())) ??
   ctx.pages()[0];
 if (!page) {
   console.error('[verify] no WME page open');
@@ -25,9 +25,15 @@ console.log('[verify] attached to', page.url());
 
 // Click into the userscript tab if not already there.
 await page.evaluate(() => {
-  const tab = Array.from(document.querySelectorAll('*')).find(
-    (el) => el.textContent?.trim() === 'NLSC' && el.children.length === 0,
-  );
+  const tab = Array.from(document.querySelectorAll('*')).find((el) => {
+    const text = el.textContent?.trim();
+    return (
+      el.children.length === 0 &&
+      (text === 'NLSC' ||
+        text === 'NLSC Overlay' ||
+        text === 'NLSC Overlay [DEV]')
+    );
+  });
   tab?.click();
 });
 
@@ -36,7 +42,7 @@ await page
   .waitForFunction(
     () =>
       Array.from(document.querySelectorAll('h4')).some(
-        (h) => h.textContent === 'NLSC Overlay',
+        (h) => h.textContent?.startsWith('NLSC Overlay'),
       ),
     null,
     { timeout: 10_000 },
@@ -47,7 +53,7 @@ await page
 
 const report = await page.evaluate(() => {
   const heading = Array.from(document.querySelectorAll('h4')).find(
-    (h) => h.textContent === 'NLSC Overlay',
+    (h) => h.textContent?.startsWith('NLSC Overlay'),
   );
   if (!heading) return { ok: false, reason: 'NLSC Overlay heading not found' };
   const pane = heading.parentElement;

@@ -10,6 +10,8 @@ export interface SidebarCallbacks {
   removeUserLayer: (code: string) => void;
   /** Script version from the userscript metablock; shown next to the heading. */
   version?: string;
+  /** Whether the script is running in local development / test mode. */
+  devMode?: boolean;
   /**
    * Imperative handle to the Floating Layer Box. When provided, the panel
    * renders a "懸浮視窗" section (enable toggle + opacity slider). Omitted by
@@ -26,6 +28,7 @@ const NLSC_STYLES = `
    so our content would otherwise hug both sidebar edges. Add our own gutter. */
 .nlsc-panel { font-size: 13px; padding: 0 12px; }
 .nlsc-panel h4 { margin: 8px 0 12px; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
 
 .nlsc-add-row { display: flex; gap: 8px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
 .nlsc-select { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 13px; outline: none; }
@@ -124,13 +127,21 @@ export function renderSidebar(
   callbacks: SidebarCallbacks,
 ): void {
   injectStyles();
-  tabLabel.textContent = "NLSC Overlay";
+  tabLabel.textContent = callbacks.devMode ? "NLSC Overlay [DEV]" : "NLSC Overlay";
   tabPane.classList.add("nlsc-panel");
 
   const heading = document.createElement("h4");
   heading.textContent = callbacks.version
     ? `NLSC Overlay v${callbacks.version}`
     : "NLSC Overlay";
+  if (callbacks.devMode) {
+    const devBadge = document.createElement("span");
+    devBadge.className = "nlsc-dev-badge";
+    devBadge.title = "開發測試模式 (Dev Mode)";
+    devBadge.textContent = "DEV";
+    heading.appendChild(document.createTextNode(" "));
+    heading.appendChild(devBadge);
+  }
   tabPane.appendChild(heading);
 
   // Catalog picker — placed *above* the layer rows so it's never hidden

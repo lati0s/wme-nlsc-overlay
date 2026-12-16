@@ -7,6 +7,8 @@ import { createFloatingBox } from "./floatbox";
 import { NlscController, type LayerBinding } from "./controller";
 import { filterForColor } from "./tint";
 import { restackLayers } from "./restack";
+import { isAllowedWmeHost } from "./host";
+import { detectDevMode, type GmInfoLike } from "./dev";
 
 /**
  * WME NLSC Overlay — Entry point
@@ -24,15 +26,24 @@ const SCRIPT_NAME = "WME NLSC Overlay";
 // without any runtime dependency on GM_info (which isn't reliably exposed
 // when the script declares @grant).
 declare const __SCRIPT_VERSION__: string;
+declare const __SCRIPT_DEV__: boolean;
+declare const GM_info: GmInfoLike | undefined;
 const SCRIPT_VERSION =
   typeof __SCRIPT_VERSION__ === "string" ? __SCRIPT_VERSION__ : "";
 
 (async () => {
   // WME SDK is never in nested frames; bail to avoid noise.
   if (window.top !== window.self) return;
-  if (window.location.hostname !== "www.waze.com") return;
+  if (!isAllowedWmeHost(window.location.hostname)) return;
 
-  console.log(`[${SCRIPT_ID}] loaded`);
+  const uw: any = (window as any).unsafeWindow ?? window;
+  const isDev = detectDevMode({
+    buildDev: typeof __SCRIPT_DEV__ === "boolean" ? __SCRIPT_DEV__ : false,
+    gmInfo: typeof GM_info === "object" && GM_info !== null ? GM_info : undefined,
+    pageWindow: uw,
+  });
+
+  console.log(`[${SCRIPT_ID}] loaded${isDev ? " (dev mode)" : ""}`);
 
   // Under Tampermonkey, `window` is a sandboxed proxy and the WME globals
   // (`SDK_INITIALIZED`, `getWmeSdk`, `OL`, `W`) only live on the real page
@@ -41,7 +52,6 @@ const SCRIPT_VERSION =
   // script awaits `undefined` (resolves to `undefined`), then `getWmeSdk`
   // is `undefined` and the script throws before reaching `registerScriptTab`
   // — the userscript silently fails to add its tab.
-  const uw: any = (window as any).unsafeWindow ?? window;
 
   await uw.SDK_INITIALIZED;
   const sdk = uw.getWmeSdk({ scriptId: SCRIPT_ID, scriptName: SCRIPT_NAME });
@@ -212,6 +222,7 @@ const SCRIPT_VERSION =
     controller,
     state,
     getLayer: (code) => layerByCode.get(code),
+    devMode: isDev,
   });
 
   const registerCatalogLayer = (
@@ -396,6 +407,7 @@ const SCRIPT_VERSION =
     addUserLayer,
     removeUserLayer,
     version: SCRIPT_VERSION,
+    devMode: isDev,
     boxControls: box.controls,
   });
 })();

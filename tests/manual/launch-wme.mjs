@@ -7,7 +7,7 @@
 // on the attached context so it runs on every navigation, mimicking
 // Tampermonkey.
 //
-// Run: node tests/manual/launch-wme.mjs
+// Run: node tests/manual/launch-wme.mjs [--beta]
 // Stop: close the browser window or Ctrl+C this process.
 
 import { chromium } from '@playwright/test';
@@ -22,15 +22,30 @@ const repoRoot = path.resolve(__dirname, '..', '..');
 const userscriptPath = path.join(repoRoot, 'dist', 'wme-nlsc-overlay.user.js');
 const profileDir = path.join(repoRoot, '.playwright-profile');
 const CDP_PORT = 9222;
-const EDGE_PATH = '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge';
+const EDGE_CANDIDATES = [
+  process.env.EDGE_PATH,
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  '/usr/bin/microsoft-edge',
+  '/usr/bin/microsoft-edge-stable',
+].filter(Boolean);
+const EDGE_PATH = EDGE_CANDIDATES.find((p) => fs.existsSync(p));
+const TARGET_URL =
+  process.env.WME_URL ||
+  (process.argv.includes('--beta')
+    ? 'https://beta.waze.com/editor'
+    : 'https://www.waze.com/editor');
 
 if (!fs.existsSync(userscriptPath)) {
   console.error(`[harness] missing build at ${userscriptPath}. Run \`npm run build\` first.`);
   process.exit(1);
 }
 
-if (!fs.existsSync(EDGE_PATH)) {
-  console.error(`[harness] Microsoft Edge not found at ${EDGE_PATH}. Install Edge stable or update EDGE_PATH.`);
+if (!EDGE_PATH) {
+  console.error(
+    `[harness] Microsoft Edge not found. Checked: ${EDGE_CANDIDATES.join(', ')}. Install Edge stable or set EDGE_PATH.`,
+  );
   process.exit(1);
 }
 
@@ -64,7 +79,7 @@ const edgeProc = spawn(EDGE_PATH, [
   `--user-data-dir=${profileDir}`,
   '--no-first-run',
   '--no-default-browser-check',
-  'https://www.waze.com/editor',
+  TARGET_URL,
 ], {
   detached: false,
   stdio: 'ignore',
@@ -147,7 +162,7 @@ for (const existing of context.pages()) attachLoggers(existing);
 // Re-navigate the active tab so the init script is applied to the WME page
 // load too (init scripts only apply to navigations after addInitScript).
 const page = context.pages()[0] ?? (await context.newPage());
-await page.goto('https://www.waze.com/editor', { waitUntil: 'domcontentloaded' });
+await page.goto(TARGET_URL, { waitUntil: 'domcontentloaded' });
 
 log('harness', 'log in to Waze in the Edge window — Google sign-in should now succeed');
 log('harness', 'console output will appear below. Close the browser window or Ctrl+C to end this session.');

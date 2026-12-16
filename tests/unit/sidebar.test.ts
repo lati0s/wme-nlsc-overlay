@@ -377,3 +377,61 @@ it("does not render the float-box settings section when boxControls is omitted",
 
   expect(tabPane.querySelector(".nlsc-floatbox-settings")).toBeNull();
 });
+
+it("marks tabLabel and heading as DEV when devMode is true and omits when false", () => {
+  const layer = makeLayer("EMAP5", "EMAP5");
+  const makeTestState = (): NlscState => ({
+    visible: {},
+    opacity: {},
+    color: {},
+    aboveCode: null,
+    userLayers: [],
+    removedDefaults: [],
+    layerOrder: ["EMAP5"],
+    floatBox: { enabled: true, opacity: 0.9, x: null, y: null },
+  });
+
+  const devLabel = document.createElement("div");
+  const devPane = document.createElement("div");
+  const devState = makeTestState();
+  renderSidebar(
+    devLabel,
+    devPane,
+    [layer],
+    new NlscController(devState, [
+      { layer, setLayerVisible: vi.fn(), setLayerOpacity: vi.fn(), setLayerColor: vi.fn() },
+    ]),
+    devState,
+    {
+      catalog: [layer],
+      addUserLayer: vi.fn(),
+      removeUserLayer: vi.fn(),
+      version: "0.4.1",
+      devMode: true,
+    },
+  );
+  expect(devLabel.textContent).toBe("NLSC Overlay [DEV]");
+  const devBadge = devPane.querySelector("h4 .nlsc-dev-badge");
+  expect(devBadge?.textContent).toBe("DEV");
+
+  const prodLabel = document.createElement("div");
+  const prodPane = document.createElement("div");
+  const prodState = makeTestState();
+  renderSidebar(
+    prodLabel,
+    prodPane,
+    [layer],
+    new NlscController(prodState, [
+      { layer, setLayerVisible: vi.fn(), setLayerOpacity: vi.fn(), setLayerColor: vi.fn() },
+    ]),
+    prodState,
+    {
+      catalog: [layer],
+      addUserLayer: vi.fn(),
+      removeUserLayer: vi.fn(),
+      version: "0.4.1",
+    },
+  );
+  expect(prodLabel.textContent).toBe("NLSC Overlay");
+  expect(prodPane.querySelector("h4 .nlsc-dev-badge")).toBeNull();
+});

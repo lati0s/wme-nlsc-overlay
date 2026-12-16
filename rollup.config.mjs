@@ -14,25 +14,36 @@ const pkg = JSON.parse(
   readFileSync(resolvePath(__dirname, "package.json"), "utf8"),
 );
 
-export default {
-  input: "src/index.ts",
-  output: {
-    file: "dist/wme-nlsc-overlay.user.js",
-    format: "iife",
-    intro: `const __SCRIPT_VERSION__ = ${JSON.stringify(pkg.version)};`,
-  },
-  plugins: [
-    typescript({
-      tsconfig: false,
-      compilerOptions: {
-        target: "ES2020",
-        module: "ES2015",
-      },
-    }),
-    resolve(),
-    commonjs(),
-    metablock({
-      file: "./metablock.json",
-    }),
-  ],
+export default (commandLineArgs = {}) => {
+  const isDev = Boolean(
+    commandLineArgs.watch ||
+      process.env.ROLLUP_WATCH === "true" ||
+      process.env.DEV,
+  );
+
+  return {
+    input: "src/index.ts",
+    output: {
+      file: "dist/wme-nlsc-overlay.user.js",
+      format: "iife",
+      intro: [
+        `const __SCRIPT_VERSION__ = ${JSON.stringify(pkg.version)};`,
+        `const __SCRIPT_DEV__ = ${JSON.stringify(isDev)};`,
+      ].join("\n"),
+    },
+    plugins: [
+      typescript({
+        tsconfig: false,
+        compilerOptions: {
+          target: "ES2020",
+          module: "ES2015",
+        },
+      }),
+      resolve(),
+      commonjs(),
+      metablock({
+        file: "./metablock.json",
+      }),
+    ],
+  };
 };
