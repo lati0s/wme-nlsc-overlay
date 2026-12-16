@@ -9,6 +9,7 @@ import { syncEyeCareStyles } from "./eyecare";
 import { restackLayers } from "./restack";
 import { isAllowedWmeHost } from "./host";
 import { detectDevMode, type GmInfoLike } from "./dev";
+import { detectWmeLocale } from "./i18n";
 import { buildLayerResolutionConfig } from "./resolutions";
 
 /**
@@ -216,10 +217,20 @@ const SCRIPT_VERSION =
   (uw as any).__nlscLayers = defaultEntries;
   console.log(`[${SCRIPT_ID}] registered ${defaultEntries.length} default NLSC tile layers`);
 
+  const detectedLocale = detectWmeLocale(sdk, uw);
   const controller = new NlscController(
     state,
     defaultEntries.map(({ layer, tileLayer }) => bindingFor(layer, tileLayer)),
+    detectedLocale,
   );
+  try {
+    sdk.Events.on({
+      eventName: "wme-user-settings-changed",
+      eventHandler: () => controller.setDetectedLocale(detectWmeLocale(sdk, uw)),
+    });
+  } catch {
+    // Settings events may be omitted by mock SDK stubs.
+  }
   refreshFilterStyles();
   controller.onEyeCareChange(() => refreshFilterStyles());
 

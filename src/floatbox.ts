@@ -18,6 +18,13 @@ import type { NlscState } from "./state";
 import { saveState } from "./state";
 import type { NlscController } from "./controller";
 import { EYE_CARE_MODES, type EyeCareMode } from "./eyecare";
+import {
+  formatLayerTitle,
+  formatLayerTooltip,
+  getEyeCareText,
+  getMessages,
+  type ResolvedLocale,
+} from "./i18n";
 
 export interface FloatingBoxDeps {
   controller: NlscController;
@@ -64,8 +71,6 @@ const DEFAULT_Y = 100;
 const ATTACH_RETRY_INTERVAL_MS = 1000;
 const ATTACH_RETRY_DEADLINE_MS = 30_000;
 
-/** Message shown in place of the row list when no layers are registered. */
-const EMPTY_MESSAGE = "目前沒有已加入的圖層";
 
 const NLSC_FLOATBOX_STYLES = `
 .nlsc-floatbox { position: fixed; z-index: 2147483000; min-width: 240px; max-width: 360px; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, #fff); color: inherit; box-shadow: 0 6px 24px rgba(0,0,0,0.28); font-size: 15px; overflow: hidden; }
@@ -167,6 +172,9 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   // Structural anchors the later tasks build on (row rendering / drag).
   let headerEl: HTMLElement | null = null;
   let rowsEl: HTMLElement | null = null;
+  let devBadgeEl: HTMLSpanElement | null = null;
+  let closeBtnEl: HTMLButtonElement | null = null;
+  let eyeCareBarEl: HTMLElement | null = null;
   let eyeCareBtns: HTMLButtonElement[] = [];
   // Deferred-attach interval handle, active only while document.body is absent.
   let attachTimer: ReturnType<typeof setInterval> | null = null;
@@ -211,9 +219,11 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     if (deps.devMode) {
       const devBadge = document.createElement("span");
       devBadge.className = "nlsc-floatbox-dev";
-      devBadge.title = "開發測試模式 (Dev Mode)";
       devBadge.textContent = "DEV";
       header.appendChild(devBadge);
+      devBadgeEl = devBadge;
+    } else {
+      devBadgeEl = null;
     }
 
     // Close_Control: hides the box (enabled=false). Reopened from the sidebar's
@@ -221,28 +231,25 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "nlsc-floatbox-close";
-    closeBtn.title = "關閉懸浮視窗";
-    closeBtn.setAttribute("aria-label", "關閉懸浮視窗");
     closeBtn.innerHTML = CLOSE_GLYPH_SVG;
     closeBtn.addEventListener("click", () => setEnabled(false));
     header.appendChild(closeBtn);
+    closeBtnEl = closeBtn;
 
     const eyeCareBar = document.createElement("div");
     eyeCareBar.className = "nlsc-floatbox-eyecare";
     eyeCareBar.setAttribute("role", "group");
-    eyeCareBar.setAttribute("aria-label", "護眼模式");
     eyeCareBtns = EYE_CARE_MODES.map((m) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "nlsc-floatbox-mode";
       btn.dataset.mode = m.id;
-      btn.textContent = m.label;
-      btn.title = `${m.label} — ${m.description}`;
       btn.setAttribute("aria-pressed", "false");
       btn.addEventListener("click", () => controller.setEyeCareMode(m.id));
       eyeCareBar.appendChild(btn);
       return btn;
     });
+    eyeCareBarEl = eyeCareBar;
 
     // Row container; populated by renderRows() in task 4.1.
     const rows = document.createElement("div");
@@ -254,6 +261,7 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
 
     headerEl = header;
     rowsEl = rows;
+    updateStaticLocaleUi(controller.getLocale());
     wireDrag(header);
     // Keep rapid toggle clicks or scroll gestures over the floating box from
     // triggering double-click zoom / wheel zoom on WME's map underneath.
@@ -416,7 +424,7 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     if (rendered === 0) {
       const empty = document.createElement("div");
       empty.className = "nlsc-floatbox-empty";
-      empty.textContent = EMPTY_MESSAGE;
+      empty.textContent = getMessages(controller.getLocale()).floatBoxEmpty;
       rowsEl.appendChild(empty);
     }
   }
@@ -427,19 +435,22 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
    * while clicking On_Top_Control only toggles the above slot.
    */
   function buildRow(code: string, layer: NlscLayer): HTMLElement {
+    const locale = controller.getLocale();
+    const msg = getMessages(locale);
+    const layerTitle = formatLayerTitle(layer, locale);
     const visible = Boolean(state.visible[code]);
     const row = document.createElement("div");
     row.className = visible ? "nlsc-floatbox-row" : "nlsc-floatbox-row is-hidden";
 
     const toggleLabel = document.createElement("label");
     toggleLabel.className = "nlsc-floatbox-toggle";
-    toggleLabel.title = "顯示／隱藏";
+    toggleLabel.title = msg.showHide;
 
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "nlsc-floatbox-checkbox";
     checkbox.checked = visible;
-    checkbox.setAttribute("aria-label", `顯示／隱藏 ${layer.title}`);
+    checkbox.setAttribute("aria-label", msg.showHideLayer(layerTitle));
     checkbox.addEventListener("change", () => {
       controller.setVisible(code, checkbox.checked);
     });
@@ -453,15 +464,15 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
 
     const label = document.createElement("span");
     label.className = "nlsc-floatbox-label";
-    label.textContent = layer.title;
-    label.title = layer.title;
+    label.textContent = layerTitle;
+    label.title = formatLayerTooltip(layer, locale);
     row.appendChild(label);
 
     const active = state.aboveCode === code;
     const topBtn = document.createElement("button");
     topBtn.type = "button";
     topBtn.className = active ? "nlsc-floatbox-top is-active" : "nlsc-floatbox-top";
-    topBtn.title = "置於物件之上";
+    topBtn.title = msg.pinAboveTitle;
     topBtn.setAttribute("aria-pressed", active ? "true" : "false");
     topBtn.disabled = !visible;
     topBtn.innerHTML = ABOVE_GLYPH_SVG;
@@ -498,6 +509,24 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     refs.topBtn.setAttribute("aria-pressed", above ? "true" : "false");
   }
 
+  function updateStaticLocaleUi(locale: ResolvedLocale): void {
+    const msg = getMessages(locale);
+    if (devBadgeEl) devBadgeEl.title = msg.devModeTitle;
+    if (closeBtnEl) {
+      closeBtnEl.title = msg.floatBoxCloseTitle;
+      closeBtnEl.setAttribute("aria-label", msg.floatBoxCloseTitle);
+    }
+    if (eyeCareBarEl) {
+      eyeCareBarEl.setAttribute("aria-label", msg.eyeCareHeading);
+    }
+    for (const btn of eyeCareBtns) {
+      const mode = btn.dataset.mode as EyeCareMode;
+      const text = getEyeCareText(mode, locale);
+      btn.textContent = text.label;
+      btn.title = `${text.label} — ${text.description}`;
+    }
+  }
+
   function updateEyeCareUi(mode: EyeCareMode): void {
     for (const btn of eyeCareBtns) {
       const active = btn.dataset.mode === mode;
@@ -518,6 +547,7 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     if (element!.parentNode !== target) target.appendChild(element!);
     applyOpacity();
     applyPosition();
+    updateStaticLocaleUi(controller.getLocale());
     updateEyeCareUi(controller.getEyeCareMode());
     renderRows();
     return true;
@@ -591,6 +621,9 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     enabledListeners.clear();
     rowRefsByCode.clear();
     eyeCareBtns = [];
+    devBadgeEl = null;
+    closeBtnEl = null;
+    eyeCareBarEl = null;
     element = null;
     headerEl = null;
     rowsEl = null;
@@ -605,6 +638,10 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   controller.onAboveChange((code, above) => updateRowAbove(code, above));
   controller.onOrderChange(() => renderRows());
   controller.onEyeCareChange((mode) => updateEyeCareUi(mode));
+  controller.onLanguageChange((locale) => {
+    updateStaticLocaleUi(locale);
+    renderRows();
+  });
 
   // Mount immediately when enabled so the box appears without opening the
   // settings panel (Req 1.4). If document.body isn't ready, defer with retry.

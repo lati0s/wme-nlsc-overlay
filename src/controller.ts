@@ -1,6 +1,12 @@
 import type { NlscLayer } from "./layers";
 import { saveState, type NlscState } from "./state";
 import { isEyeCareMode, type EyeCareMode } from "./eyecare";
+import {
+  isLanguagePref,
+  resolveLocale,
+  type LanguagePref,
+  type ResolvedLocale,
+} from "./i18n";
 
 export interface LayerBinding {
   layer: NlscLayer;
@@ -16,6 +22,7 @@ export type ColorListener = (code: string, color: string | null) => void;
 export type AboveListener = (code: string, above: boolean) => void;
 export type OrderListener = (order: readonly string[]) => void;
 export type EyeCareListener = (mode: EyeCareMode) => void;
+export type LanguageListener = (locale: ResolvedLocale, pref: LanguagePref) => void;
 
 /**
  * Single source of truth for layer visibility/opacity/color. Both the sidebar
@@ -30,10 +37,12 @@ export class NlscController {
   private readonly aboveListeners: AboveListener[] = [];
   private readonly orderListeners: OrderListener[] = [];
   private readonly eyeCareListeners: EyeCareListener[] = [];
+  private readonly languageListeners: LanguageListener[] = [];
 
   constructor(
     private readonly state: NlscState,
     bindings: readonly LayerBinding[],
+    private detectedLocale?: string | null,
   ) {
     this.byCode = new Map(bindings.map((b) => [b.layer.code, b]));
   }
@@ -156,6 +165,41 @@ export class NlscController {
 
   onEyeCareChange(handler: EyeCareListener): void {
     this.eyeCareListeners.push(handler);
+  }
+
+  getLanguagePref(): LanguagePref {
+    return this.state.language ?? "auto";
+  }
+
+  getDetectedLocale(): string | null | undefined {
+    return this.detectedLocale;
+  }
+
+  getLocale(): ResolvedLocale {
+    return resolveLocale(this.getLanguagePref(), this.detectedLocale);
+  }
+
+  setLanguagePref(pref: LanguagePref): void {
+    if (!isLanguagePref(pref)) return;
+    if (this.getLanguagePref() === pref) return;
+    this.state.language = pref;
+    saveState(this.state);
+    const resolved = this.getLocale();
+    for (const fn of this.languageListeners) fn(resolved, pref);
+  }
+
+  setDetectedLocale(locale: string | null | undefined): void {
+    const prev = this.getLocale();
+    this.detectedLocale = locale;
+    const next = this.getLocale();
+    if (next !== prev) {
+      const pref = this.getLanguagePref();
+      for (const fn of this.languageListeners) fn(next, pref);
+    }
+  }
+
+  onLanguageChange(handler: LanguageListener): void {
+    this.languageListeners.push(handler);
   }
 }
 

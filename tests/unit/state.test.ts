@@ -122,6 +122,34 @@ describe("loadState eyeCareMode validation and persistence", () => {
   });
 });
 
+describe("loadState language validation and persistence", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("defaults language to 'auto' on fresh or legacy state", () => {
+    expect(loadState().language).toBe("auto");
+    localStorage.setItem(KEY, JSON.stringify({ aboveCode: "EMAP5" }));
+    expect(loadState().language).toBe("auto");
+  });
+
+  it("round-trips valid language preferences", () => {
+    for (const lang of ["auto", "zh-TW", "en"] as const) {
+      const state = loadState();
+      state.language = lang;
+      saveState(state);
+      expect(loadState().language).toBe(lang);
+    }
+  });
+
+  it("falls back to 'auto' on invalid persisted language preference", () => {
+    for (const bad of ["fr", "zh_CN", 42, null]) {
+      localStorage.setItem(KEY, JSON.stringify({ language: bad }));
+      expect(loadState().language).toBe("auto");
+    }
+  });
+});
+
 describe("loadState floatBox validation", () => {
   beforeEach(() => {
     localStorage.clear();

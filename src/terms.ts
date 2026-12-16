@@ -1,8 +1,9 @@
 /**
- * Terms-of-service dialog. Adds a "服務使用條款" footer link to the sidebar
- * that opens a modal with the full TOS text. Content mirrors TERMS.md in the
- * repo root; keep both in sync when editing.
+ * Terms-of-service dialog. Adds a "服務使用條款" / "Terms of Service" footer link
+ * to the sidebar that opens a modal with the full TOS text. Content mirrors
+ * TERMS.md in the repo root; keep both in sync when editing.
  */
+import { getMessages, type ResolvedLocale } from "./i18n";
 
 const STYLE_ID = "nlsc-terms-styles";
 
@@ -43,8 +44,8 @@ function injectStyles(): void {
   document.head.appendChild(style);
 }
 
-const TERMS_HTML = `
-<p><strong>WME NLSC Overlay</strong>（以下簡稱「本套件」）是由 Waze Community Taiwan 開發的個人使用 Tampermonkey 使用者腳本，於 Waze Map Editor（WME）中疊加內政部國土測繪中心（以下簡稱「國土測繪中心」）所提供之國土測繪圖資服務雲 (<a href="https://maps.nlsc.gov.tw" target="_blank" rel="noopener">https://maps.nlsc.gov.tw</a>) WMTS 圖磚作為視覺參考圖層。當您安裝、啟用或使用本套件時，即代表您無條件同意本使用條款：</p>
+const TERMS_HTML_ZH_TW = `
+<p><strong>WME NLSC Overlay</strong>（以下簡稱「本套件」）是由 lati0s 開發的個人使用 Tampermonkey 使用者腳本，於 Waze Map Editor（WME）中疊加內政部國土測繪中心（以下簡稱「國土測繪中心」）所提供之國土測繪圖資服務雲 (<a href="https://maps.nlsc.gov.tw" target="_blank" rel="noopener">https://maps.nlsc.gov.tw</a>) WMTS 圖磚作為視覺參考圖層。當您安裝、啟用或使用本套件時，即代表您無條件同意本使用條款：</p>
 
 <h3>一、服務性質</h3>
 <ol>
@@ -114,12 +115,95 @@ const TERMS_HTML = `
 <h3>十、解釋權</h3>
 <p>本使用條款若有疑義或未盡事宜，本套件維護者保留最終解釋權；涉及國土測繪中心圖資使用之部分，以國土測繪中心公告之解釋為準。</p>
 
-<p class="nlsc-terms-meta">聯絡方式：<a href="https://github.com/waze-community-taiwan/wme-nlsc-overlay/issues" target="_blank" rel="noopener">GitHub Issues</a>　·　最後更新日期：2026 年 5 月 25 日</p>
+<p class="nlsc-terms-meta">聯絡方式：<a href="https://github.com/lati0s/wme-nlsc-overlay/issues" target="_blank" rel="noopener">GitHub Issues</a>　·　最後更新日期：2026 年 5 月 25 日</p>
 `;
 
-export function openTermsDialog(): void {
+const TERMS_HTML_EN = `
+<p><em>Note: This English translation is provided for convenience only. In the event of any discrepancy or ambiguity, the Traditional Chinese original and the official Terms of Use of the National Land Surveying and Mapping Center (NLSC) shall prevail.</em></p>
+
+<p><strong>WME NLSC Overlay</strong> (hereinafter referred to as the "Script") is a personal-use Tampermonkey userscript originally developed by <code>lati0s</code> to overlay WMTS map tiles provided by the National Land Surveying and Mapping Center (NLSC), Ministry of the Interior (<a href="https://maps.nlsc.gov.tw" target="_blank" rel="noopener">https://maps.nlsc.gov.tw</a>), inside the Waze Map Editor (WME) as a visual reference layer. By installing, enabling, or using this Script, you unconditionally agree to these Terms of Service:</p>
+
+<h3>1. Nature of Service</h3>
+<ol>
+  <li>This Script is a Tampermonkey userscript published by the project maintainers whose sole function is to request OGC WMTS map tiles from NLSC directly inside your local browser and display them on the Waze Map Editor map canvas.</li>
+  <li>This Script does not store, resell, or redistribute any NLSC map data; all tiles are fetched directly from NLSC by your local browser.</li>
+  <li>This Script is not an official product of Waze or NLSC, and no partnership, sponsorship, endorsement, or agency relationship exists with either party.</li>
+</ol>
+
+<h3>2. Relationship to NLSC Terms of Use</h3>
+<ol>
+  <li>The map tiles used by this Script originate from NLSC's Taiwan Map Service. Using those tiles through this Script constitutes using NLSC's service, and <strong>you must comply with NLSC's official Terms of Use</strong>.</li>
+  <li>In the event of any conflict between these Terms and NLSC's Terms of Use regarding map data usage, <strong>NLSC's Terms of Use shall govern</strong>.</li>
+  <li>The following obligations from NLSC's Terms of Use are summarized below for convenience, while the official NLSC text remains authoritative:
+    <ul>
+      <li><strong>Permitted Use:</strong> Tiles may be displayed publicly with attribution for lawful purposes such as websites, videos, educational print materials, or academic publications, <strong>but bulk downloading is prohibited</strong>.</li>
+      <li><strong>Copyright Protection:</strong> Watermarks, copyright notices, or identifying marks embedded in tiles <strong>must not be altered, removed, or obscured in any manner</strong>.</li>
+      <li><strong>Usage Limits:</strong> NLSC may restrict request counts, data volume, or bandwidth at any time according to system policies without prior notice.</li>
+      <li><strong>Service Changes:</strong> NLSC reserves the right to discontinue the service, convert it to a paid service, display advertisements on maps, or modify, suspend, or terminate the service at any time.</li>
+    </ul>
+  </li>
+  <li>Project maintainers may adjust layer configurations, default tile endpoints, or disable related features at any time without prior notice in response to changes in NLSC's service.</li>
+</ol>
+
+<h3>3. Relationship to Waze</h3>
+<ol>
+  <li>This Script is not an official Waze tool and has not been reviewed, approved, or endorsed by Waze, Inc. or its affiliates.</li>
+  <li>When using this Script, you remain bound by Waze Map Editor's Terms of Service, editing guidelines, and local community rules. Any impact on your Waze account status or editing privileges (including but not limited to rank adjustments or suspension) arising from using this Script is solely your responsibility, and project maintainers assume no liability.</li>
+</ol>
+
+<h3>4. Acceptable Use and Prohibited Conduct</h3>
+<p>When using this Script, you must not:</p>
+<ol>
+  <li>Perform bulk, automated, or batch downloading of NLSC tiles for local storage, redistribution, or commercial exploitation.</li>
+  <li>Modify this Script to bypass rate, volume, or bandwidth limits imposed by NLSC.</li>
+  <li>Remove, alter, or obscure copyright notices, attribution labels, or watermarks on the tiles.</li>
+  <li>Use tiles obtained through this Script for paid services, member-gated mapping products, or any other purpose violating Article 4 of NLSC's Terms of Use.</li>
+  <li>Use tiles or derivative content in violation of the laws of the Republic of China (Taiwan), Waze Terms of Service, or public order and good morals.</li>
+</ol>
+
+<h3>5. Disclaimers</h3>
+<ol>
+  <li>This Script is provided <strong>"AS IS"</strong>. The maintainers make <strong>no warranties</strong>, express or implied, regarding availability, timeliness, security, accuracy, or reliability.</li>
+  <li>NLSC assumes no liability for service availability, timeliness, security, reliability, or data accuracy; likewise, project maintainers assume no liability for any loss caused by NLSC service outages, tile inaccuracies, interruptions, or changes.</li>
+  <li>All risks and any direct, indirect, incidental, special, or consequential damages resulting from using, being unable to use, or misusing this Script (including but not limited to Waze editing errors, loss of account privileges, or data loss) are borne solely by you.</li>
+  <li>Maintainers bear no liability for any loss arising from oral or written advice or information obtained through this Script, its maintainers, or related discussion channels.</li>
+</ol>
+
+<h3>6. Service Modification and Termination</h3>
+<ol>
+  <li>Project maintainers may modify, suspend, terminate, or remove all or part of this Script's functionality at any time without prior notice.</li>
+  <li>If NLSC discontinues, modifies, or introduces fees or additional conditions for its WMTS service, this Script may disable the affected layers or overall functionality accordingly without objection.</li>
+  <li>This Script is updated over time; upgrading to the latest version may be required for continued operation, with update announcements published on the project <a href="https://github.com/waze-community-taiwan/wme-nlsc-overlay" target="_blank" rel="noopener">GitHub repository</a>.</li>
+</ol>
+
+<h3>7. Intellectual Property</h3>
+<ol>
+  <li>The source code of this Script is released under the MIT License, copyright © Waze Community Taiwan.</li>
+  <li>Copyrights, trademarks, and all related rights in NLSC map tiles (including but not limited to EMAP, TOWN, CITY, and LANDSECT series) belong entirely to NLSC or their respective rightsholders. This Script claims no rights over tile data, grants no license to it, and confers no copyright upon users.</li>
+</ol>
+
+<h3>8. Amendments</h3>
+<p>Project maintainers reserve the right to amend these Terms of Service at any time. Amended terms take effect upon publication in the project GitHub repository. Continued use of the Script after amendments constitutes acceptance of the updated terms.</p>
+
+<h3>9. Governing Law and Jurisdiction</h3>
+<p>The interpretation and application of these Terms of Service shall be governed by the laws of the Republic of China (Taiwan). Any dispute arising out of or in connection with these Terms shall be submitted to the Taiwan Taipei District Court as the court of first instance.</p>
+
+<h3>10. Right of Interpretation</h3>
+<p>In the event of any ambiguity or matter not addressed herein, project maintainers reserve the final right of interpretation; matters concerning the use of NLSC map data remain governed by NLSC's official interpretation.</p>
+
+<p class="nlsc-terms-meta">Contact: <a href="https://github.com/lati0s/wme-nlsc-overlay/issues" target="_blank" rel="noopener">GitHub Issues</a> · Last Updated: May 25, 2026</p>
+`;
+
+export interface TermsLocaleSource {
+  getLocale(): ResolvedLocale;
+  onLanguageChange(handler: (locale: ResolvedLocale) => void): void;
+}
+
+export function openTermsDialog(locale: ResolvedLocale = "zh-TW"): void {
   injectStyles();
   if (document.querySelector(".nlsc-modal-backdrop")) return;
+
+  const msg = getMessages(locale);
 
   const backdrop = document.createElement("div");
   backdrop.className = "nlsc-modal-backdrop";
@@ -136,13 +220,13 @@ export function openTermsDialog(): void {
   const title = document.createElement("h2");
   title.id = "nlsc-terms-title";
   title.className = "nlsc-modal-title";
-  title.textContent = "服務使用條款";
+  title.textContent = msg.termsLink;
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "nlsc-modal-close";
-  closeBtn.title = "關閉";
-  closeBtn.setAttribute("aria-label", "關閉");
+  closeBtn.title = msg.termsClose;
+  closeBtn.setAttribute("aria-label", msg.termsClose);
   closeBtn.textContent = "✕";
 
   header.appendChild(title);
@@ -150,7 +234,7 @@ export function openTermsDialog(): void {
 
   const body = document.createElement("div");
   body.className = "nlsc-modal-body";
-  body.innerHTML = TERMS_HTML;
+  body.innerHTML = locale === "en" ? TERMS_HTML_EN : TERMS_HTML_ZH_TW;
 
   modal.appendChild(header);
   modal.appendChild(body);
@@ -175,7 +259,10 @@ export function openTermsDialog(): void {
   closeBtn.focus();
 }
 
-export function renderTermsLink(container: HTMLElement): HTMLButtonElement {
+export function renderTermsLink(
+  container: HTMLElement,
+  localeSource?: TermsLocaleSource,
+): HTMLButtonElement {
   injectStyles();
   const footer = document.createElement("div");
   footer.className = "nlsc-terms-footer";
@@ -183,8 +270,18 @@ export function renderTermsLink(container: HTMLElement): HTMLButtonElement {
   const link = document.createElement("button");
   link.type = "button";
   link.className = "nlsc-terms-link";
-  link.textContent = "服務使用條款";
-  link.addEventListener("click", () => openTermsDialog());
+
+  const syncLabel = (locale: ResolvedLocale): void => {
+    link.textContent = getMessages(locale).termsLink;
+  };
+  syncLabel(localeSource ? localeSource.getLocale() : "zh-TW");
+  if (localeSource) {
+    localeSource.onLanguageChange((locale) => syncLabel(locale));
+  }
+
+  link.addEventListener("click", () => {
+    openTermsDialog(localeSource ? localeSource.getLocale() : "zh-TW");
+  });
 
   footer.appendChild(link);
   container.appendChild(footer);
