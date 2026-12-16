@@ -100,6 +100,8 @@ function setupMulti(opts: {
     );
   const tops = () =>
     Array.from(root.querySelectorAll<HTMLButtonElement>(".nlsc-floatbox-top"));
+  const toggles = () =>
+    Array.from(root.querySelectorAll<HTMLInputElement>(".nlsc-floatbox-checkbox"));
   const topByName = (name: string): HTMLButtonElement => {
     const row = rowEls().find(
       (r) => r.querySelector(".nlsc-floatbox-label")?.textContent === name,
@@ -107,6 +109,14 @@ function setupMulti(opts: {
     const btn = row?.querySelector<HTMLButtonElement>(".nlsc-floatbox-top");
     if (!btn) throw new Error(`no On_Top_Control row for "${name}"`);
     return btn;
+  };
+  const toggleByName = (name: string): HTMLInputElement => {
+    const row = rowEls().find(
+      (r) => r.querySelector(".nlsc-floatbox-label")?.textContent === name,
+    );
+    const input = row?.querySelector<HTMLInputElement>(".nlsc-floatbox-checkbox");
+    if (!input) throw new Error(`no toggle row for "${name}"`);
+    return input;
   };
   const pressedCount = () =>
     tops().filter((b) => b.getAttribute("aria-pressed") === "true").length;
@@ -121,7 +131,9 @@ function setupMulti(opts: {
     rowEls,
     labels,
     tops,
+    toggles,
     topByName,
+    toggleByName,
     pressedCount,
     emptyMsg,
   };
@@ -286,9 +298,9 @@ describe("persistence (Req 7.1, 7.2)", () => {
 // across a click).
 // ---------------------------------------------------------------------------
 
-describe("row list: one row per visible layer in getOrder() order (Req 2.1, 2.2)", () => {
-  it("renders exactly one row per visible layer, hidden layers excluded", () => {
-    const { rowEls, labels } = setupMulti({
+describe("row list: one row per registered layer in getOrder() order", () => {
+  it("renders all layers in getOrder() regardless of visibility, reflecting checked and disabled states", () => {
+    const { rowEls, labels, toggleByName, topByName } = setupMulti({
       layers: [
         ["A", "Alpha"],
         ["B", "Bravo"],
@@ -298,8 +310,19 @@ describe("row list: one row per visible layer in getOrder() order (Req 2.1, 2.2)
       visible: ["A", "C"], // B hidden
     });
 
-    expect(rowEls().length).toBe(2);
-    expect(labels()).toEqual(["Alpha", "Charlie"]);
+    expect(rowEls().length).toBe(3);
+    expect(labels()).toEqual(["Alpha", "Bravo", "Charlie"]);
+    expect(toggleByName("Alpha").checked).toBe(true);
+    expect(toggleByName("Bravo").checked).toBe(false);
+    expect(toggleByName("Charlie").checked).toBe(true);
+
+    expect(rowEls()[0].classList.contains("is-hidden")).toBe(false);
+    expect(rowEls()[1].classList.contains("is-hidden")).toBe(true);
+    expect(rowEls()[2].classList.contains("is-hidden")).toBe(false);
+
+    expect(topByName("Alpha").disabled).toBe(false);
+    expect(topByName("Bravo").disabled).toBe(true);
+    expect(topByName("Charlie").disabled).toBe(false);
   });
 
   it("orders rows by getOrder(), not by visibility-toggle or declaration order", () => {
@@ -316,8 +339,8 @@ describe("row list: one row per visible layer in getOrder() order (Req 2.1, 2.2)
     expect(labels()).toEqual(["Charlie", "Alpha", "Bravo"]);
   });
 
-  it("renders one On_Top_Control per visible row (Req 2.3)", () => {
-    const { tops } = setupMulti({
+  it("renders one toggle and one On_Top_Control per row", () => {
+    const { toggles, tops } = setupMulti({
       layers: [
         ["A", "Alpha"],
         ["B", "Bravo"],
@@ -326,6 +349,7 @@ describe("row list: one row per visible layer in getOrder() order (Req 2.1, 2.2)
       visible: ["A", "B"],
     });
 
+    expect(toggles().length).toBe(2);
     expect(tops().length).toBe(2);
   });
 });
@@ -434,9 +458,9 @@ describe("single-pin radio behavior (Req 2.6, 2.7)", () => {
   });
 });
 
-describe("empty state (Req 2.9)", () => {
-  it("renders the empty-state message when no layer is visible", () => {
-    const { rowEls, emptyMsg } = setupMulti({
+describe("empty state", () => {
+  it("keeps all rows (unchecked) with no empty message when registered layers are all hidden", () => {
+    const { rowEls, toggles, emptyMsg } = setupMulti({
       layers: [
         ["A", "Alpha"],
         ["B", "Bravo"],
@@ -445,10 +469,9 @@ describe("empty state (Req 2.9)", () => {
       visible: [], // none visible
     });
 
-    expect(rowEls().length).toBe(0);
-    const empty = emptyMsg();
-    expect(empty).not.toBeNull();
-    expect(empty!.textContent).toBe("目前沒有顯示中的圖層");
+    expect(rowEls().length).toBe(2);
+    expect(toggles().every((t) => !t.checked)).toBe(true);
+    expect(emptyMsg()).toBeNull();
   });
 
   it("renders the empty-state message when the layer list itself is empty", () => {
@@ -459,23 +482,50 @@ describe("empty state (Req 2.9)", () => {
     });
 
     expect(rowEls().length).toBe(0);
-    expect(emptyMsg()).not.toBeNull();
+    const empty = emptyMsg();
+    expect(empty).not.toBeNull();
+    expect(empty!.textContent).toBe("目前沒有已加入的圖層");
   });
 });
 
-// ---------------------------------------------------------------------------
-// Task 5.1 — live sync with controller layer-state changes (Req 8).
-// The box and the sidebar are peer views over one NlscController, so every
-// setVisible / setAbove broadcasts to both views regardless of which one
-// originated it. These tests drive the controller directly (standing in for
-// "some other UI surface" / the settings panel) and use a vi.fn() onAboveChange
-// listener as a sidebar stand-in. Rows are fully rebuilt on every change, so
-// each assertion re-reads the live DOM rather than caching element references.
-// ---------------------------------------------------------------------------
+describe("live sync: visibility toggles between box and controller", () => {
+  it("toggling a row switch in the box calls setVisible, updates state, and notifies listeners", () => {
+    const { controller, state, rowEls, toggleByName, topByName } = setupMulti({
+      layers: [
+        ["A", "Alpha"],
+        ["B", "Bravo"],
+      ],
+      order: ["A", "B"],
+      visible: ["A"], // B starts hidden
+    });
+    const listener = vi.fn();
+    controller.onVisibleChange(listener);
 
-describe("live sync: visibility toggles add/remove rows (Req 8.1, 8.2)", () => {
-  it("setVisible(code, true) from outside adds the layer's row via onVisibleChange", () => {
-    const { controller, rowEls, labels } = setupMulti({
+    // Turn Bravo ON from the box.
+    const toggleB = toggleByName("Bravo");
+    toggleB.checked = true;
+    toggleB.dispatchEvent(new Event("change"));
+
+    expect(state.visible.B).toBe(true);
+    expect(listener).toHaveBeenCalledWith("B", true);
+    expect(toggleByName("Bravo").checked).toBe(true);
+    expect(rowEls()[1].classList.contains("is-hidden")).toBe(false);
+    expect(topByName("Bravo").disabled).toBe(false);
+
+    // Turn Alpha OFF from the box.
+    const toggleA = toggleByName("Alpha");
+    toggleA.checked = false;
+    toggleA.dispatchEvent(new Event("change"));
+
+    expect(state.visible.A).toBe(false);
+    expect(listener).toHaveBeenCalledWith("A", false);
+    expect(toggleByName("Alpha").checked).toBe(false);
+    expect(rowEls()[0].classList.contains("is-hidden")).toBe(true);
+    expect(topByName("Alpha").disabled).toBe(true);
+  });
+
+  it("external setVisible(code, true/false) updates checkbox, .is-hidden, and On_Top_Control disabled state", () => {
+    const { controller, rowEls, labels, toggleByName, topByName } = setupMulti({
       layers: [
         ["A", "Alpha"],
         ["B", "Bravo"],
@@ -483,35 +533,41 @@ describe("live sync: visibility toggles add/remove rows (Req 8.1, 8.2)", () => {
       order: ["A", "B"],
       visible: ["A"], // B hidden to start
     });
-    expect(labels()).toEqual(["Alpha"]);
+    expect(labels()).toEqual(["Alpha", "Bravo"]);
+    expect(toggleByName("Bravo").checked).toBe(false);
+    expect(topByName("Bravo").disabled).toBe(true);
 
     controller.setVisible("B", true);
+    expect(toggleByName("Bravo").checked).toBe(true);
+    expect(rowEls()[1].classList.contains("is-hidden")).toBe(false);
+    expect(topByName("Bravo").disabled).toBe(false);
 
-    // The box repaints off the controller's onVisibleChange subscription.
-    expect(rowEls().length).toBe(2);
-    expect(labels()).toEqual(["Alpha", "Bravo"]);
+    controller.setVisible("B", false);
+    expect(toggleByName("Bravo").checked).toBe(false);
+    expect(rowEls()[1].classList.contains("is-hidden")).toBe(true);
+    expect(topByName("Bravo").disabled).toBe(true);
   });
 
-  it("setVisible(code, false) from outside removes the layer's row via onVisibleChange", () => {
+  it("external setOrder updates row order dynamically", () => {
     const { controller, labels } = setupMulti({
       layers: [
         ["A", "Alpha"],
         ["B", "Bravo"],
+        ["C", "Charlie"],
       ],
-      order: ["A", "B"],
-      visible: ["A", "B"],
+      order: ["A", "B", "C"],
+      visible: ["A"],
     });
-    expect(labels()).toEqual(["Alpha", "Bravo"]);
+    expect(labels()).toEqual(["Alpha", "Bravo", "Charlie"]);
 
-    controller.setVisible("B", false);
-
-    expect(labels()).toEqual(["Alpha"]);
+    controller.setOrder(["C", "A"]);
+    expect(labels()).toEqual(["Charlie", "Alpha"]);
   });
 });
 
 describe("re-showing a hidden pinned layer restores its active control (Req 8.5, 8.6)", () => {
-  it("hiding the pinned layer removes its row but retains state.aboveCode", () => {
-    const { controller, state, labels } = setupMulti({
+  it("hiding the pinned layer keeps its row (unchecked, disabled pin) and retains state.aboveCode", () => {
+    const { controller, state, labels, toggleByName, topByName } = setupMulti({
       layers: [
         ["A", "Alpha"],
         ["B", "Bravo"],
@@ -524,13 +580,14 @@ describe("re-showing a hidden pinned layer restores its active control (Req 8.5,
 
     controller.setVisible("A", false);
 
-    // Req 8.5: the row is gone, but the persisted above slot is retained
-    // (setVisible never clears state.aboveCode), not cleared.
-    expect(labels()).toEqual(["Bravo"]);
+    // Row stays visible in the box with switch off and pin button disabled; aboveCode survives.
+    expect(labels()).toEqual(["Alpha", "Bravo"]);
+    expect(toggleByName("Alpha").checked).toBe(false);
+    expect(topByName("Alpha").disabled).toBe(true);
     expect(state.aboveCode).toBe("A");
   });
 
-  it("bringing the hidden pinned layer back restores its row with the active On_Top_Control", () => {
+  it("bringing the hidden pinned layer back restores its enabled, active On_Top_Control", () => {
     const { controller, state, topByName, pressedCount } = setupMulti({
       layers: [
         ["A", "Alpha"],
@@ -544,9 +601,9 @@ describe("re-showing a hidden pinned layer restores its active control (Req 8.5,
     controller.setVisible("A", false); // hide the pinned layer
     controller.setVisible("A", true); // …then bring it back
 
-    // Req 8.6: the row reappears and its control is active again, because
-    // renderRows() keys the active look on the still-retained state.aboveCode.
+    // The row's pin control is enabled and active again.
     const btn = topByName("Alpha");
+    expect(btn.disabled).toBe(false);
     expect(btn.getAttribute("aria-pressed")).toBe("true");
     expect(btn.classList.contains("is-active")).toBe(true);
     expect(pressedCount()).toBe(1);
@@ -850,5 +907,64 @@ describe("devMode badge in floatbox header", () => {
       root: prodRoot,
     });
     expect(prodRoot.querySelector(".nlsc-floatbox-header .nlsc-floatbox-dev")).toBeNull();
+  });
+});
+
+describe("row interaction and in-place DOM updates", () => {
+  it("clicking the layer title toggles visibility, while clicking On_Top_Control does not", () => {
+    const { root, state, topByName, toggleByName } = setupMulti({
+      layers: [
+        ["A", "Alpha"],
+        ["B", "Bravo"],
+      ],
+      order: ["A", "B"],
+      visible: ["A"],
+    });
+
+    const labelB = Array.from(root.querySelectorAll(".nlsc-floatbox-label")).find(
+      (el) => el.textContent === "Bravo",
+    ) as HTMLElement;
+    labelB.click();
+    expect(state.visible.B).toBe(true);
+    expect(toggleByName("Bravo").checked).toBe(true);
+
+    // Clicking On_Top_Control on Alpha should only toggle aboveCode, not visibility.
+    topByName("Alpha").click();
+    expect(state.aboveCode).toBe("A");
+    expect(state.visible.A).toBe(true);
+  });
+
+  it("preserves row DOM node identity across visibility and above-slot updates", () => {
+    const { controller, rowEls } = setupMulti({
+      layers: [
+        ["A", "Alpha"],
+        ["B", "Bravo"],
+      ],
+      order: ["A", "B"],
+      visible: ["A"],
+    });
+    const [rowA, rowB] = rowEls();
+
+    controller.setVisible("B", true);
+    controller.setAbove("B", true);
+    controller.setVisible("A", false);
+
+    const after = rowEls();
+    expect(after[0]).toBe(rowA);
+    expect(after[1]).toBe(rowB);
+  });
+
+  it("stops dblclick inside the floating box from bubbling to WME's map", () => {
+    const { root } = setupMulti({
+      layers: [["A", "Alpha"]],
+      order: ["A"],
+      visible: ["A"],
+    });
+    const parentDblClick = vi.fn();
+    root.addEventListener("dblclick", parentDblClick);
+
+    const box = root.querySelector(".nlsc-floatbox") as HTMLElement;
+    box.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(parentDblClick).not.toHaveBeenCalled();
   });
 });
