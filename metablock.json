@@ -1,8 +1,14 @@
 {
-  "name": "WME NLSC Overlay",
+  "name": {
+    "default": "WME NLSC Overlay",
+    "zh-TW": "WME NLSC 國土測繪圖資疊加層"
+  },
   "namespace": "https://github.com/waze-community-taiwan/wme-nlsc-overlay",
   "version": "0.4.1",
-  "description": "Overlay Taiwan NLSC WMTS tiles in Waze Map Editor",
+  "description": {
+    "default": "Overlay Taiwan NLSC WMTS tiles in Waze Map Editor",
+    "zh-TW": "在 Waze 地圖編輯器（WME）疊加臺灣內政部國土測繪中心（NLSC）WMTS 圖磚作為視覺參考圖層"
+  },
   "author": "Waze Community Taiwan",
   "license": "MIT",
   "match": [
