@@ -4,7 +4,7 @@
 // @description       Overlay Taiwan NLSC WMTS tiles in Waze Map Editor
 // @description:zh-TW 在 Waze 地圖編輯器（WME）疊加臺灣內政部國土測繪中心（NLSC）WMTS 圖磚作為視覺參考圖層
 // @namespace   https://github.com/waze-community-taiwan/wme-nlsc-overlay
-// @version     0.5.0
+// @version     0.5.1
 // @author      Waze Community Taiwan
 // @license     MIT
 // @match       https://www.waze.com/*editor*
@@ -22,7 +22,7 @@
 (function () {
     'use strict';
 
-    const __SCRIPT_VERSION__ = "0.5.0";
+    const __SCRIPT_VERSION__ = "0.5.1";
     const __SCRIPT_DEV__ = false;
 
     // NLSC WMTS template: https://wmts.nlsc.gov.tw/wmts/{LAYER}/default/GoogleMapsCompatible/{z}/{y}/{x}  (note: {y} before {x} — WMTS axis order, NOT slippy)
@@ -592,8 +592,11 @@
             floatBoxShowLabel: "顯示懸浮視窗",
             floatBoxOpacityTitle: "懸浮視窗透明度",
             floatBoxCloseTitle: "關閉懸浮視窗",
+            floatBoxResizeTitle: "拖曳調整大小（雙擊重設）",
             floatBoxEmpty: "目前沒有已加入的圖層",
             languageHeading: "介面語言",
+            fontSizeHeading: "文字大小",
+            fontSizeSliderTitle: "等比調整介面文字大小（雙擊重設）",
             langAutoLabel: "自動",
             langAutoTitle: "自動跟隨 WME 介面語言",
             langZhTwLabel: "繁體中文",
@@ -620,8 +623,11 @@
             floatBoxShowLabel: "Show floating panel",
             floatBoxOpacityTitle: "Floating panel opacity",
             floatBoxCloseTitle: "Close floating panel",
+            floatBoxResizeTitle: "Drag to resize (double-click to reset)",
             floatBoxEmpty: "No layers added",
             languageHeading: "Language",
+            fontSizeHeading: "Font Size",
+            fontSizeSliderTitle: "Scale UI font size proportionally (double-click to reset)",
             langAutoLabel: "Auto",
             langAutoTitle: "Follow WME interface language",
             langZhTwLabel: "繁體中文",
@@ -660,11 +666,20 @@
         return EYE_CARE_TEXT[locale][mode];
     }
 
+    const DEFAULT_FONT_SIZE = 15;
+    const MIN_FONT_SIZE = 12;
+    const MAX_FONT_SIZE = 20;
     const STORAGE_KEY = "wme-nlsc-overlay:state";
     const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+    function parseFontSize(value) {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return DEFAULT_FONT_SIZE;
+        }
+        return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(value)));
+    }
     /** Default floating-box settings, used on fresh installs and as fallbacks. */
     function defaultFloatBox() {
-        return { enabled: true, opacity: 0.9, x: null, y: null };
+        return { enabled: true, opacity: 0.9, x: null, y: null, width: null, height: null };
     }
     /**
      * Validate the persisted `floatBox` defensively, matching the tolerant style of
@@ -681,7 +696,13 @@
             : 0.9;
         const x = typeof raw.x === "number" && Number.isFinite(raw.x) ? raw.x : null;
         const y = typeof raw.y === "number" && Number.isFinite(raw.y) ? raw.y : null;
-        return { enabled, opacity, x, y };
+        const width = typeof raw.width === "number" && Number.isFinite(raw.width) && raw.width > 0
+            ? raw.width
+            : null;
+        const height = typeof raw.height === "number" && Number.isFinite(raw.height) && raw.height > 0
+            ? raw.height
+            : null;
+        return { enabled, opacity, x, y, width, height };
     }
     function emptyState() {
         return {
@@ -695,6 +716,7 @@
             floatBox: defaultFloatBox(),
             eyeCareMode: "off",
             language: "auto",
+            fontSize: DEFAULT_FONT_SIZE,
         };
     }
     function loadState() {
@@ -759,6 +781,7 @@
                 floatBox: parseFloatBox(parsed?.floatBox),
                 eyeCareMode: isEyeCareMode(parsed?.eyeCareMode) ? parsed.eyeCareMode : "off",
                 language: isLanguagePref(parsed?.language) ? parsed.language : "auto",
+                fontSize: parseFontSize(parsed?.fontSize),
             };
         }
         catch {
@@ -781,31 +804,34 @@
      */
     const STYLE_ID$2 = "nlsc-terms-styles";
     const STYLES = `
-.nlsc-terms-footer { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.18)); text-align: center; }
-.nlsc-terms-link { background: none; border: none; padding: 2px 6px; color: #2d6cdf; cursor: pointer; font-size: 13px; opacity: 0.88; text-decoration: underline; text-underline-offset: 2px; }
+.nlsc-terms-footer { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(24,54,40,0.12); text-align: center; }
+.nlsc-terms-link { background: none; border: none; padding: 2px 6px; color: #18603c; cursor: pointer; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.9; text-decoration: underline; text-underline-offset: 2px; }
 .nlsc-terms-link:hover { opacity: 1; }
-.nlsc-terms-link:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); border-radius: 4px; }
+.nlsc-terms-link:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,96,60,0.28); border-radius: 4px; }
 
-.nlsc-modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 2147483100; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.nlsc-modal { background: var(--background_default, #fff); color: inherit; border-radius: 12px; max-width: 760px; width: 100%; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 16px 48px rgba(0,0,0,0.32); }
-.nlsc-modal-header { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-modal-title { flex: 1; font-size: 18px; font-weight: 600; margin: 0; }
-.nlsc-modal-close { background: transparent; border: none; color: inherit; cursor: pointer; padding: 4px 10px; border-radius: 6px; font-size: 18px; line-height: 1; opacity: 0.7; }
-.nlsc-modal-close:hover { opacity: 1; background: rgba(255,59,48,0.12); color: #ff3b30; }
-.nlsc-modal-body { padding: 16px 20px 20px; overflow-y: auto; font-size: 16px; line-height: 1.7; }
-.nlsc-modal-body h3 { font-size: 17px; font-weight: 600; margin: 18px 0 8px; }
+.nlsc-modal-backdrop { position: fixed; inset: 0; background: rgba(15,28,22,0.48); z-index: 2147483100; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.nlsc-modal { background: #f8faf8; color: inherit; border: 1px solid rgba(24,54,40,0.16); border-top: 2px solid #18603c; border-radius: 8px; max-width: 760px; width: 100%; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 18px 48px rgba(15,28,22,0.3); }
+.nlsc-modal-header { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid rgba(24,54,40,0.12); }
+.nlsc-modal-title { flex: 1; font-size: calc(var(--nlsc-font-base, 15px) * 1.2); font-weight: 600; margin: 0; }
+.nlsc-modal-close { background: transparent; border: none; color: inherit; cursor: pointer; padding: 4px 10px; border-radius: 5px; font-size: calc(var(--nlsc-font-base, 15px) * 1.2); line-height: 1; opacity: 0.7; }
+.nlsc-modal-close:hover { opacity: 1; background: rgba(154,43,43,0.12); color: #9a2b2b; }
+.nlsc-modal-body { padding: 16px 20px 20px; overflow-y: auto; font-size: calc(var(--nlsc-font-base, 15px) * 1.07); line-height: 1.7; }
+.nlsc-modal-body h3 { font-size: calc(var(--nlsc-font-base, 15px) * 1.13); font-weight: 600; margin: 18px 0 8px; }
 .nlsc-modal-body h3:first-child { margin-top: 0; }
 .nlsc-modal-body p { margin: 0 0 10px; }
 .nlsc-modal-body ol, .nlsc-modal-body ul { margin: 4px 0 8px; padding-left: 22px; }
 .nlsc-modal-body li { margin: 4px 0; }
-.nlsc-modal-body a { color: #2d6cdf; }
+.nlsc-modal-body a { color: #18603c; }
 .nlsc-modal-body strong { font-weight: 600; }
-.nlsc-modal-body .nlsc-terms-meta { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); font-size: 13px; opacity: 0.8; }
+.nlsc-modal-body .nlsc-terms-meta { margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(24,54,40,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.8; }
 
-[wz-theme="dark"] .nlsc-modal { background: #1f2024; }
+[wz-theme="dark"] .nlsc-terms-link { color: #52b788; }
+[wz-theme="dark"] .nlsc-modal { background: #1b1f1d; border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b; }
 [wz-theme="dark"] .nlsc-modal-header { border-bottom-color: rgba(255,255,255,0.12); }
+[wz-theme="dark"] .nlsc-modal-body a { color: #52b788; }
 [wz-theme="dark"] .nlsc-modal-body .nlsc-terms-meta { border-top-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-terms-footer { border-top-color: rgba(255,255,255,0.1); }
+[wz-theme="dark"] .nlsc-terms-footer { border-top-color: rgba(255,255,255,0.12); }
+[wz-theme="dark"] .nlsc-modal-close:hover { background: rgba(226,132,132,0.14); color: #e28484; }
 `;
     function injectStyles$2() {
         if (typeof document === "undefined")
@@ -1039,102 +1065,120 @@
 
     const STYLE_ID$1 = "nlsc-styles";
     const NLSC_STYLES = `
-/* WME's registered script tab pane is a bare container with no inner padding,
-   so our content would otherwise hug both sidebar edges. Add our own gutter. */
-.nlsc-panel { font-size: 15px; padding: 0 12px; }
-.nlsc-panel h4 { margin: 8px 0 12px; font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
-.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
+/* Topographic Drafting Instrument aesthetic:
+   Survey Pine (#18603c) for active/ON states, Cadastral Brick (#9a2b2b) for
+   destructive/OFF accents, Elevation Amber (#d97706) strictly for pinned-above
+   and DEV badge, and Drafting Paper (#f8faf8) / Dark Mineral (#1b1f1d) planes
+   divided by crisp 1px hairlines. */
+.nlsc-panel { font-size: var(--nlsc-font-base, 15px); padding: 0 12px 12px; }
+.nlsc-panel h4 { margin: 12px 0 8px; font-size: calc(var(--nlsc-font-base, 15px) * 1.07); font-weight: 600; letter-spacing: 0.01em; }
+.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 3px; background: #d97706; color: #fff; font-size: calc(var(--nlsc-font-base, 15px) * 0.73); font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
 
-.nlsc-add-row { display: flex; gap: 8px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-select { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 15px; outline: none; }
-.nlsc-select:focus { border-color: #2d6cdf; box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
+.nlsc-add-row { display: flex; gap: 6px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid rgba(24,54,40,0.12); }
+.nlsc-select { flex: 1; min-width: 0; padding: 6px 9px; border-radius: 6px; border: 1px solid rgba(24,54,40,0.20); background: #f8faf8; color: inherit; font-size: var(--nlsc-font-base, 15px); outline: none; transition: border-color 0.15s, box-shadow 0.15s; }
+.nlsc-select:focus { border-color: #18603c; box-shadow: 0 0 0 2px rgba(24,96,60,0.22); }
 
-.nlsc-btn-primary { padding: 7px 14px; background: #2d6cdf; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 15px; white-space: nowrap; transition: background-color 0.15s, transform 0.05s; }
-.nlsc-btn-primary:hover { background: #2558b5; }
-.nlsc-btn-primary:active { background: #1f4895; transform: scale(0.97); }
+.nlsc-btn-primary { padding: 6px 13px; background: #18603c; color: #fff; border: 1px solid #18603c; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: var(--nlsc-font-base, 15px); white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, transform 0.05s; }
+.nlsc-btn-primary:hover { background: #134e31; border-color: #134e31; }
+.nlsc-btn-primary:active { background: #0f3f27; transform: scale(0.98); }
+.nlsc-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,96,60,0.3); }
 
-.nlsc-card { position: relative; margin: 6px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.2)); transition: opacity 0.15s, box-shadow 0.15s; }
+/* Unified framed layer stack — keeps overflow:visible so color popovers aren't clipped. */
+.nlsc-layer-list { background: rgba(248,250,248,0.92); border: 1px solid rgba(24,54,40,0.14); border-radius: 8px; overflow: visible; }
+.nlsc-layer-list:empty { display: none; }
+
+.nlsc-card { position: relative; margin: 0; padding: 9px 11px 9px 10px; border: none; border-radius: 0; border-left: 3px solid transparent; background: transparent; box-shadow: none; transition: opacity 0.15s, background-color 0.15s, border-color 0.15s; }
+.nlsc-card + .nlsc-card { border-top: 1px solid rgba(24,54,40,0.10); }
+.nlsc-card:first-child { border-top-left-radius: 7px; border-top-right-radius: 7px; }
+.nlsc-card:last-child { border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
+.nlsc-card.is-visible { border-left-color: #18603c; background: rgba(24,96,60,0.035); }
+.nlsc-card.is-visible.is-above { border-left-color: #d97706; background: rgba(217,119,6,0.05); }
 .nlsc-card.nlsc-dragging { opacity: 0.45; }
-.nlsc-card.nlsc-drop-above { box-shadow: 0 -3px 0 0 #2d6cdf inset, 0 -3px 0 0 #2d6cdf; }
-.nlsc-card.nlsc-drop-below { box-shadow: 0 3px 0 0 #2d6cdf inset, 0 3px 0 0 #2d6cdf; }
-.nlsc-grip { cursor: grab; user-select: none; padding: 0 2px; opacity: 0.45; font-size: 16px; line-height: 1; letter-spacing: -3px; color: inherit; }
-.nlsc-grip:hover { opacity: 0.85; }
+.nlsc-card.nlsc-drop-above { box-shadow: 0 -2px 0 0 #18603c inset, 0 -2px 0 0 #18603c; }
+.nlsc-card.nlsc-drop-below { box-shadow: 0 2px 0 0 #18603c inset, 0 2px 0 0 #18603c; }
+
+.nlsc-grip { cursor: grab; user-select: none; padding: 0 2px; opacity: 0.36; font-size: calc(var(--nlsc-font-base, 15px) * 1.07); line-height: 1; letter-spacing: -3px; color: inherit; flex-shrink: 0; }
+.nlsc-grip:hover { opacity: 0.8; }
 .nlsc-grip:active { cursor: grabbing; }
-.nlsc-row-header { display: flex; align-items: center; gap: 10px; }
+.nlsc-row-header { display: flex; align-items: center; gap: 8px; }
+.nlsc-row-meta { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-left: 16px; }
 .nlsc-name { display: flex; flex-direction: column; flex: 1; min-width: 0; word-break: break-word; line-height: 1.35; }
-.nlsc-name-title { font-weight: 600; }
-.nlsc-name-sub { font-size: 13px; opacity: 0.8; margin-top: 2px; }
+.nlsc-name-title { flex: 1; min-width: 0; font-weight: 600; line-height: 1.35; word-break: break-word; }
+.nlsc-name-sub { flex: 1; min-width: 0; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.nlsc-toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
+.nlsc-toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; margin: 0; cursor: pointer; }
 .nlsc-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
-.nlsc-toggle-slider { position: absolute; inset: 0; background-color: rgba(120,120,128,0.32); border-radius: 22px; transition: background-color 0.2s; }
-.nlsc-toggle-slider::before { content: ""; position: absolute; height: 18px; width: 18px; left: 2px; top: 2px; background-color: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
-.nlsc-toggle input:checked + .nlsc-toggle-slider { background-color: #34c759; }
+.nlsc-toggle-slider { position: absolute; inset: 0; background-color: rgba(24,54,40,0.22); border-radius: 22px; transition: background-color 0.2s; }
+.nlsc-toggle-slider::before { content: ""; position: absolute; height: 18px; width: 18px; left: 2px; top: 2px; background-color: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 2px rgba(15,28,22,0.28); }
+.nlsc-toggle input:checked + .nlsc-toggle-slider { background-color: #18603c; }
 .nlsc-toggle input:checked + .nlsc-toggle-slider::before { transform: translateX(16px); }
-.nlsc-toggle input:focus-visible + .nlsc-toggle-slider { box-shadow: 0 0 0 3px rgba(52,199,89,0.35); }
+.nlsc-toggle input:focus-visible + .nlsc-toggle-slider { box-shadow: 0 0 0 3px rgba(24,96,60,0.3); }
 
-/* "Above WME objects" icon button — distinctly different SHAPE (square)
-   from the pill toggle on the left, so the two cannot be visually confused.
-   SVG glyph depicts a "bring to front" stack: a dim back square + a
-   filled front square. The button itself becomes orange when active. */
-.nlsc-above-btn { flex-shrink: 0; width: 26px; height: 22px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.35); background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.05s; }
-.nlsc-above-btn:hover { opacity: 1; }
+/* "Above WME objects" icon button — Elevation Amber when active. */
+.nlsc-above-btn { flex-shrink: 0; width: 26px; height: 22px; border-radius: 5px; border: 1px solid rgba(24,54,40,0.20); background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.7; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.05s; }
+.nlsc-above-btn:hover { opacity: 1; background: rgba(24,54,40,0.06); }
 .nlsc-above-btn:active { transform: scale(0.94); }
-.nlsc-above-btn[aria-pressed="true"] { background: #ff9500; border-color: #ff9500; color: #fff; opacity: 1; }
-.nlsc-above-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
-.nlsc-above-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
+.nlsc-above-btn[aria-pressed="true"] { background: #d97706; border-color: #d97706; color: #fff; opacity: 1; }
+.nlsc-above-btn[aria-pressed="true"]:hover { background: #b45309; border-color: #b45309; }
+.nlsc-above-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(217,119,6,0.32); }
+.nlsc-above-btn svg { width: 16px; height: 16px; display: block; pointer-events: none; }
 
-.nlsc-remove { background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 7px; border-radius: 6px; opacity: 0.55; font-size: 15px; line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
-.nlsc-remove:hover { opacity: 1; background: rgba(255,59,48,0.12); color: #ff3b30; }
+.nlsc-remove { flex-shrink: 0; background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 6px; border-radius: 5px; opacity: 0.5; font-size: var(--nlsc-font-base, 15px); line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
+.nlsc-remove:hover { opacity: 1; background: rgba(154,43,43,0.10); color: #9a2b2b; }
 
 .nlsc-slider-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.nlsc-slider { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; background: rgba(120,120,128,0.3); border-radius: 2px; outline: none; }
-.nlsc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
-.nlsc-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
-.nlsc-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-.nlsc-value { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; opacity: 0.82; }
+.nlsc-slider { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; background: rgba(24,54,40,0.16); border-radius: 2px; outline: none; }
+.nlsc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #18603c; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(15,28,22,0.3); cursor: pointer; }
+.nlsc-slider::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #18603c; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(15,28,22,0.3); cursor: pointer; }
+.nlsc-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(24,96,60,0.3); }
+.nlsc-value { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.82; }
 
-.nlsc-swatch { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(128,128,128,0.4); background: transparent; cursor: pointer; padding: 0; position: relative; transition: transform 0.05s, box-shadow 0.15s; }
-.nlsc-swatch:hover { box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
+.nlsc-swatch { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(24,54,40,0.24); background: transparent; cursor: pointer; padding: 0; position: relative; transition: transform 0.05s, box-shadow 0.15s; }
+.nlsc-swatch:hover { box-shadow: 0 0 0 3px rgba(24,96,60,0.18); }
 .nlsc-swatch:active { transform: scale(0.94); }
 .nlsc-swatch[data-original="true"]::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
 
-.nlsc-popover { position: absolute; right: 10px; top: 42px; z-index: 10; padding: 10px; border-radius: 10px; background: var(--background_default, #fff); border: 1px solid var(--hairline, rgba(128,128,128,0.3)); box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
+.nlsc-popover { position: absolute; right: 10px; top: 66px; z-index: 10; padding: 10px; border-radius: 8px; background: #f8faf8; border: 1px solid rgba(24,54,40,0.18); box-shadow: 0 8px 24px rgba(15,28,22,0.18); display: none; }
 .nlsc-popover.open { display: block; }
 .nlsc-popover-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .nlsc-popover-row + .nlsc-popover-row { margin-top: 8px; }
 .nlsc-chip { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(128,128,128,0.35); cursor: pointer; padding: 0; transition: transform 0.05s, box-shadow 0.15s; }
-.nlsc-chip:hover { box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
+.nlsc-chip:hover { box-shadow: 0 0 0 3px rgba(24,96,60,0.2); }
 .nlsc-chip:active { transform: scale(0.92); }
-.nlsc-chip.selected { box-shadow: 0 0 0 2px var(--background_default, #fff), 0 0 0 4px #2d6cdf; }
+.nlsc-chip.selected { box-shadow: 0 0 0 2px #f8faf8, 0 0 0 4px #18603c; }
 .nlsc-chip-original { background: transparent; position: relative; }
 .nlsc-chip-original::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
-.nlsc-popover-label { font-size: 15px; opacity: 0.85; margin-right: 6px; }
-.nlsc-color-input { width: 32px; height: 24px; border: 1px solid rgba(128,128,128,0.35); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
+.nlsc-popover-label { font-size: var(--nlsc-font-base, 15px); opacity: 0.85; margin-right: 6px; }
+.nlsc-color-input { width: 32px; height: 24px; border: 1px solid rgba(24,54,40,0.24); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
 
-.nlsc-eyecare-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-eyecare-group { display: flex; gap: 4px; }
-.nlsc-eyecare-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
-.nlsc-eyecare-btn:hover { background: rgba(128,128,128,0.12); }
-.nlsc-eyecare-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
-.nlsc-eyecare-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-.nlsc-eyecare-desc { margin-top: 6px; font-size: 14px; opacity: 0.82; line-height: 1.45; }
+.nlsc-eyecare-settings, .nlsc-floatbox-settings, .nlsc-font-settings, .nlsc-lang-settings { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(24,54,40,0.12); }
+.nlsc-eyecare-group, .nlsc-lang-group { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(24,54,40,0.06); border: 1px solid rgba(24,54,40,0.10); }
+.nlsc-eyecare-btn, .nlsc-lang-btn { flex: 1; min-width: 0; padding: 5px 6px; border-radius: 5px; border: none; background: transparent; color: inherit; cursor: pointer; font-size: var(--nlsc-font-base, 15px); font-weight: 500; white-space: nowrap; transition: background-color 0.15s, color 0.15s, box-shadow 0.15s; }
+.nlsc-eyecare-btn:hover, .nlsc-lang-btn:hover { background: rgba(24,54,40,0.07); }
+.nlsc-eyecare-btn[aria-pressed="true"], .nlsc-lang-btn[aria-pressed="true"] { background: #18603c; color: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(24,96,60,0.28); }
+.nlsc-eyecare-btn:focus-visible, .nlsc-lang-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,96,60,0.3); }
+.nlsc-eyecare-desc { margin-top: 6px; font-size: calc(var(--nlsc-font-base, 15px) * 0.93); opacity: 0.78; line-height: 1.45; }
+.nlsc-font-value { cursor: pointer; }
 
-.nlsc-lang-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-lang-group { display: flex; gap: 4px; }
-.nlsc-lang-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
-.nlsc-lang-btn:hover { background: rgba(128,128,128,0.12); }
-.nlsc-lang-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
-.nlsc-lang-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-
-[wz-theme="dark"] .nlsc-toggle-slider { background-color: rgba(120,120,128,0.5); }
-[wz-theme="dark"] .nlsc-card { border-color: rgba(255,255,255,0.1); }
-[wz-theme="dark"] .nlsc-popover { background: #1f2024; border-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-chip.selected { box-shadow: 0 0 0 2px #1f2024, 0 0 0 4px #2d6cdf; }
-[wz-theme="dark"] .nlsc-eyecare-settings { border-top-color: rgba(255,255,255,0.1); }
-[wz-theme="dark"] .nlsc-eyecare-btn { border-color: rgba(255,255,255,0.16); }
-[wz-theme="dark"] .nlsc-lang-settings { border-top-color: rgba(255,255,255,0.1); }
-[wz-theme="dark"] .nlsc-lang-btn { border-color: rgba(255,255,255,0.16); }
+[wz-theme="dark"] .nlsc-add-row { border-bottom-color: rgba(255,255,255,0.12); }
+[wz-theme="dark"] .nlsc-select { background: #1b1f1d; border-color: rgba(255,255,255,0.16); }
+[wz-theme="dark"] .nlsc-toggle-slider { background-color: rgba(255,255,255,0.2); }
+[wz-theme="dark"] .nlsc-layer-list { background: rgba(27,31,29,0.92); border-color: rgba(255,255,255,0.12); }
+[wz-theme="dark"] .nlsc-card + .nlsc-card { border-top-color: rgba(255,255,255,0.10); }
+[wz-theme="dark"] .nlsc-card.is-visible { border-left-color: #2d8a5b; background: rgba(45,138,91,0.09); }
+[wz-theme="dark"] .nlsc-card.is-visible.is-above { border-left-color: #d97706; background: rgba(217,119,6,0.11); }
+[wz-theme="dark"] .nlsc-above-btn { border-color: rgba(255,255,255,0.2); }
+[wz-theme="dark"] .nlsc-above-btn:hover { background: rgba(255,255,255,0.08); }
+[wz-theme="dark"] .nlsc-remove:hover { background: rgba(226,132,132,0.14); color: #e28484; }
+[wz-theme="dark"] .nlsc-swatch { border-color: rgba(255,255,255,0.28); }
+[wz-theme="dark"] .nlsc-slider { background: rgba(255,255,255,0.2); }
+[wz-theme="dark"] .nlsc-slider::-webkit-slider-thumb { background: #52b788; border-color: #1b1f1d; }
+[wz-theme="dark"] .nlsc-slider::-moz-range-thumb { background: #52b788; border-color: #1b1f1d; }
+[wz-theme="dark"] .nlsc-popover { background: #1b1f1d; border-color: rgba(255,255,255,0.14); }
+[wz-theme="dark"] .nlsc-chip.selected { box-shadow: 0 0 0 2px #1b1f1d, 0 0 0 4px #52b788; }
+[wz-theme="dark"] .nlsc-eyecare-settings, [wz-theme="dark"] .nlsc-floatbox-settings, [wz-theme="dark"] .nlsc-font-settings, [wz-theme="dark"] .nlsc-lang-settings { border-top-color: rgba(255,255,255,0.12); }
+[wz-theme="dark"] .nlsc-eyecare-group, [wz-theme="dark"] .nlsc-lang-group { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.10); }
+[wz-theme="dark"] .nlsc-eyecare-btn:hover, [wz-theme="dark"] .nlsc-lang-btn:hover { background: rgba(255,255,255,0.08); }
 `;
     function injectStyles$1() {
         if (typeof document === "undefined")
@@ -1152,8 +1196,15 @@
             }
         });
     }
+    function applyFontSizeVar(size) {
+        if (typeof document === "undefined" || !document.documentElement)
+            return;
+        document.documentElement.style.setProperty("--nlsc-font-base", `${size}px`);
+    }
     function renderSidebar(tabLabel, tabPane, defaults, controller, state, callbacks) {
         injectStyles$1();
+        applyFontSizeVar(controller.getFontSize());
+        controller.onFontSizeChange(applyFontSizeVar);
         tabLabel.textContent = callbacks.devMode ? "NLSC Overlay [DEV]" : "NLSC Overlay";
         tabPane.classList.add("nlsc-panel");
         const heading = document.createElement("h4");
@@ -1225,6 +1276,7 @@
         // defaults and user-added layers interleave freely; their visual order in
         // this container drives both the sidebar list and the OL stacking order.
         const layerList = document.createElement("div");
+        layerList.className = "nlsc-layer-list";
         tabPane.appendChild(layerList);
         const rowByCode = new Map();
         const rowRefsByCode = new Map();
@@ -1357,6 +1409,7 @@
         if (callbacks.boxControls) {
             renderFloatBoxSection(tabPane, controller, callbacks.boxControls);
         }
+        renderFontSizeSection(tabPane, controller);
         renderLanguageSection(tabPane, controller);
         renderTermsLink(tabPane, controller);
     }
@@ -1468,6 +1521,48 @@
             valueLabel.textContent = `${slider.value}%`;
             boxControls.setOpacity(Number(slider.value) / 100);
         });
+        tabPane.appendChild(section);
+    }
+    function renderFontSizeSection(tabPane, controller) {
+        const section = document.createElement("div");
+        section.className = "nlsc-font-settings";
+        const heading = document.createElement("h4");
+        section.appendChild(heading);
+        const sliderRow = document.createElement("div");
+        sliderRow.className = "nlsc-slider-row";
+        const slider = document.createElement("input");
+        slider.type = "range";
+        slider.min = String(MIN_FONT_SIZE);
+        slider.max = String(MAX_FONT_SIZE);
+        slider.step = "1";
+        slider.className = "nlsc-slider nlsc-font-slider";
+        const valueLabel = document.createElement("span");
+        valueLabel.className = "nlsc-value nlsc-font-value";
+        const syncSize = (size) => {
+            slider.value = String(size);
+            valueLabel.textContent = `${size}px`;
+        };
+        const syncLocale = (locale) => {
+            const msg = getMessages(locale);
+            heading.textContent = msg.fontSizeHeading;
+            slider.title = msg.fontSizeSliderTitle;
+            valueLabel.title = msg.fontSizeSliderTitle;
+        };
+        syncSize(controller.getFontSize());
+        syncLocale(controller.getLocale());
+        slider.addEventListener("input", () => {
+            const next = Number(slider.value);
+            valueLabel.textContent = `${next}px`;
+            controller.setFontSize(next);
+        });
+        const reset = () => controller.setFontSize(DEFAULT_FONT_SIZE);
+        slider.addEventListener("dblclick", reset);
+        valueLabel.addEventListener("dblclick", reset);
+        controller.onFontSizeChange(syncSize);
+        controller.onLanguageChange(syncLocale);
+        sliderRow.appendChild(slider);
+        sliderRow.appendChild(valueLabel);
+        section.appendChild(sliderRow);
         tabPane.appendChild(section);
     }
     function renderLanguageSection(tabPane, controller) {
@@ -1622,22 +1717,20 @@
     }
     function renderLayerRow(layer, controller, state, onRemove) {
         const row = document.createElement("div");
+        const initialVisible = Boolean(state.visible[layer.code]);
+        const initialAbove = state.aboveCode === layer.code;
         row.className = "nlsc-card";
+        row.classList.toggle("is-visible", initialVisible);
+        row.classList.toggle("is-above", initialAbove);
         const headerRow = document.createElement("div");
         headerRow.className = "nlsc-row-header";
         const grip = document.createElement("span");
         grip.className = "nlsc-grip";
         grip.textContent = "⋮⋮";
         headerRow.appendChild(grip);
-        const nameWrap = document.createElement("div");
-        nameWrap.className = "nlsc-name";
         const titleLine = document.createElement("span");
         titleLine.className = "nlsc-name-title";
-        const codeFormatLine = document.createElement("span");
-        codeFormatLine.textContent = `${layer.code} · ${layer.format}`;
-        codeFormatLine.className = "nlsc-name-sub";
-        nameWrap.appendChild(titleLine);
-        nameWrap.appendChild(codeFormatLine);
+        headerRow.appendChild(titleLine);
         const toggleLabel = document.createElement("label");
         toggleLabel.className = "nlsc-toggle";
         const checkbox = document.createElement("input");
@@ -1648,9 +1741,14 @@
         toggleLabel.appendChild(checkbox);
         toggleLabel.appendChild(toggleSlider);
         headerRow.appendChild(toggleLabel);
-        headerRow.appendChild(nameWrap);
+        const metaRow = document.createElement("div");
+        metaRow.className = "nlsc-row-meta";
+        const codeFormatLine = document.createElement("span");
+        codeFormatLine.textContent = `${layer.code} · ${layer.format}`;
+        codeFormatLine.className = "nlsc-name-sub";
+        metaRow.appendChild(codeFormatLine);
         const colorCtl = renderColorControl(layer, state, controller);
-        headerRow.appendChild(colorCtl.swatch);
+        metaRow.appendChild(colorCtl.swatch);
         // "Above WME objects" icon button — flips this layer between the default
         // below-objects band and the above-objects band. Radio-style: only one
         // layer can hold the slot at a time, so this button reflects whether THIS
@@ -1659,19 +1757,18 @@
         const aboveBtn = document.createElement("button");
         aboveBtn.type = "button";
         aboveBtn.className = "nlsc-above-btn";
-        const initialAbove = state.aboveCode === layer.code;
         aboveBtn.setAttribute("aria-pressed", initialAbove ? "true" : "false");
-        if (!(state.visible[layer.code] ?? false))
+        if (!initialVisible)
             aboveBtn.style.display = "none";
         // Inline SVG so the glyph picks up the button's `currentColor` (muted when
         // off, white-on-orange when on). Two squares: dim back, filled front =
         // canonical "bring to front" iconography.
         aboveBtn.innerHTML =
             '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-                '<rect x="2" y="5.5" width="7.5" height="7.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.55"/>' +
-                '<rect x="6.5" y="2" width="7.5" height="7.5" rx="1.4" fill="currentColor"/>' +
+                '<rect x="1.5" y="5.5" width="8.5" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.9" opacity="0.78"/>' +
+                '<rect x="6" y="1.5" width="8.5" height="8.5" rx="1.6" fill="currentColor"/>' +
                 "</svg>";
-        headerRow.appendChild(aboveBtn);
+        metaRow.appendChild(aboveBtn);
         let removeBtn = null;
         if (onRemove) {
             removeBtn = document.createElement("button");
@@ -1679,9 +1776,10 @@
             removeBtn.textContent = "✕";
             removeBtn.className = "nlsc-remove";
             removeBtn.addEventListener("click", onRemove);
-            headerRow.appendChild(removeBtn);
+            metaRow.appendChild(removeBtn);
         }
         row.appendChild(headerRow);
+        row.appendChild(metaRow);
         row.appendChild(colorCtl.popover);
         const sliderRow = document.createElement("div");
         sliderRow.className = "nlsc-slider-row";
@@ -1740,6 +1838,7 @@
                 return;
             if (refs.checkbox.checked !== visible)
                 refs.checkbox.checked = visible;
+            refs.row.classList.toggle("is-visible", visible);
             // "Above WME objects" is meaningless on a hidden layer — hide the button
             // so the row stays uncluttered. Persisted aboveCode survives so re-enabling
             // visibility restores the pinned state without an extra click.
@@ -1762,6 +1861,7 @@
         controller.onAboveChange((code, above) => {
             if (code !== layer.code)
                 return;
+            refs.row.classList.toggle("is-above", above);
             const want = above ? "true" : "false";
             if (refs.aboveBtn.getAttribute("aria-pressed") !== want) {
                 refs.aboveBtn.setAttribute("aria-pressed", want);
@@ -1775,57 +1875,77 @@
     /** Default top-left position (px), clear of WME's left sidebar. */
     const DEFAULT_X = 80;
     const DEFAULT_Y = 100;
+    /** Compact default and minimum floating-box dimensions (px). */
+    const DEFAULT_WIDTH = 180;
+    const MIN_WIDTH = 150;
+    const MIN_HEIGHT = 90;
     /** Deferred-attach budget: retry attaching at most this often, for this long. */
     const ATTACH_RETRY_INTERVAL_MS = 1000;
     const ATTACH_RETRY_DEADLINE_MS = 30000;
     const NLSC_FLOATBOX_STYLES = `
-.nlsc-floatbox { position: fixed; z-index: 2147483000; min-width: 240px; max-width: 360px; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, #fff); color: inherit; box-shadow: 0 6px 24px rgba(0,0,0,0.28); font-size: 15px; overflow: hidden; }
-.nlsc-floatbox-header { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: move; user-select: none; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); background: rgba(128,128,128,0.08); }
+/* Topographic Drafting Instrument palette matching sidebar.ts:
+   Survey Pine (#18603c), Cadastral Brick (#9a2b2b), Elevation Amber (#d97706),
+   and Drafting Paper (#f8faf8) / Dark Mineral (#1b1f1d). */
+.nlsc-floatbox { position: fixed; z-index: 2147483000; display: flex; flex-direction: column; min-width: 150px; box-sizing: border-box; border-radius: 8px; border: 1px solid rgba(24,54,40,0.18); border-top: 2px solid #18603c; background: rgba(248,250,248,0.95); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: inherit; box-shadow: 0 10px 28px rgba(15,28,22,0.22), 0 1px 3px rgba(15,28,22,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); overflow: hidden; }
+.nlsc-floatbox-header { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: move; user-select: none; border-bottom: 1px solid rgba(24,54,40,0.10); background: rgba(24,54,40,0.045); }
 .nlsc-floatbox-title { flex: 1; min-width: 0; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.3; }
-.nlsc-floatbox-eyecare { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.16)); background: rgba(128,128,128,0.04); }
-.nlsc-floatbox-mode { flex: 1; min-width: 0; padding: 4px 6px; border-radius: 5px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; line-height: 1.3; white-space: nowrap; opacity: 0.8; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s; }
-.nlsc-floatbox-mode:hover { opacity: 1; background: rgba(128,128,128,0.12); }
-.nlsc-floatbox-mode.is-active, .nlsc-floatbox-mode[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; opacity: 1; font-weight: 600; }
-.nlsc-floatbox-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(45,108,223,0.35); }
+.nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 4px; border-radius: 3px; background: #d97706; color: #fff; font-size: calc(var(--nlsc-font-base, 15px) * 0.73); font-weight: 700; letter-spacing: 0.04em; line-height: 1.25; }
+.nlsc-floatbox-eyecare { flex-shrink: 0; display: flex; gap: 2px; margin: 5px 6px 2px; padding: 2px; border-radius: 6px; background: rgba(24,54,40,0.07); }
+.nlsc-floatbox-mode { flex: 1; min-width: 0; padding: 3px 4px; border-radius: 4px; border: none; background: transparent; color: inherit; cursor: pointer; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); font-weight: 500; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.8; transition: opacity 0.15s, background-color 0.15s, color 0.15s, box-shadow 0.15s; }
+.nlsc-floatbox-mode:hover { opacity: 1; background: rgba(24,54,40,0.07); }
+.nlsc-floatbox-mode.is-active, .nlsc-floatbox-mode[aria-pressed="true"] { background: #18603c; color: #fff; opacity: 1; font-weight: 600; box-shadow: 0 1px 2px rgba(24,96,60,0.3); }
+.nlsc-floatbox-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(24,96,60,0.35); }
 
 /* Close_Control: a top-right × that hides the box (persisting enabled=false).
    Lives inside the draggable header but is excluded from drag (see wireDrag). */
-.nlsc-floatbox-close { flex-shrink: 0; width: 22px; height: 22px; border-radius: 6px; border: none; background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, transform 0.05s; }
-.nlsc-floatbox-close:hover { opacity: 1; background: rgba(128,128,128,0.18); }
+.nlsc-floatbox-close { flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; border: none; background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, transform 0.05s; }
+.nlsc-floatbox-close:hover { opacity: 1; background: rgba(24,54,40,0.1); }
 .nlsc-floatbox-close:active { transform: scale(0.92); }
-.nlsc-floatbox-close:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
-.nlsc-floatbox-close svg { width: 13px; height: 13px; display: block; pointer-events: none; }
-.nlsc-floatbox-rows { padding: 6px 8px; max-height: 320px; overflow-y: auto; }
-.nlsc-floatbox-empty { padding: 10px 4px; font-size: 14px; opacity: 0.8; text-align: center; }
-.nlsc-floatbox-row { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
-.nlsc-floatbox-row + .nlsc-floatbox-row { border-top: 1px solid var(--hairline, rgba(128,128,128,0.12)); }
-.nlsc-floatbox-row.is-hidden .nlsc-floatbox-label { opacity: 0.55; }
-.nlsc-floatbox-toggle { position: relative; display: inline-block; width: 32px; height: 18px; flex-shrink: 0; cursor: pointer; }
-.nlsc-floatbox-toggle input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
-.nlsc-floatbox-slider { position: absolute; inset: 0; background-color: rgba(120,120,128,0.32); border-radius: 18px; transition: background-color 0.2s; }
-.nlsc-floatbox-slider::before { content: ""; position: absolute; height: 14px; width: 14px; left: 2px; top: 2px; background-color: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
-.nlsc-floatbox-toggle input:checked + .nlsc-floatbox-slider { background-color: #34c759; }
-.nlsc-floatbox-toggle input:checked + .nlsc-floatbox-slider::before { transform: translateX(14px); }
-.nlsc-floatbox-toggle input:focus-visible + .nlsc-floatbox-slider { box-shadow: 0 0 0 3px rgba(52,199,89,0.35); }
+.nlsc-floatbox-close:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(217,119,6,0.35); }
+.nlsc-floatbox-close svg { width: 11px; height: 11px; display: block; pointer-events: none; }
+
+.nlsc-floatbox-rows { flex: 1 1 auto; min-height: 0; padding: 4px 6px 12px; max-height: 220px; overflow-y: auto; }
+.nlsc-floatbox.is-resized .nlsc-floatbox-rows { max-height: none; }
+.nlsc-floatbox-empty { padding: 8px 4px; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.8; text-align: center; }
+.nlsc-floatbox-row { display: flex; align-items: stretch; gap: 0; margin: 3px 0; padding: 0; border-radius: 5px; overflow: hidden; cursor: default; transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s; }
+.nlsc-floatbox-row:not(.is-hidden) { background: #18603c; border: 1px solid #18603c; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 1px 2px rgba(24,96,60,0.22); }
+.nlsc-floatbox-row.is-hidden { background: #ffffff; border: 1px solid rgba(154,43,43,0.28); color: #9a2b2b; }
+
+/* Unified split-pill toggle + pin-above button (Scheme B):
+   Left segment = visibility toggle + layer name; right segment = embedded
+   full-height pin-above button separated by a subtle hairline when ON. */
+.nlsc-floatbox-toggle { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; margin: 0; box-sizing: border-box; padding: 5px 8px; border: none; border-radius: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 600; line-height: 1.3; transition: background-color 0.15s; }
+.nlsc-floatbox-toggle input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; pointer-events: none; }
+.nlsc-floatbox-toggle:focus-within { outline: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.55); }
+.nlsc-floatbox-row:not(.is-hidden) .nlsc-floatbox-toggle:hover { background: rgba(0,0,0,0.12); }
+.nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle { font-weight: 500; }
+.nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle:hover { background: #fdf3f3; }
 .nlsc-floatbox-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; user-select: none; }
 
-/* On_Top_Control: mirrors the sidebar's .nlsc-above-btn "bring to front" glyph.
-   Muted by default; orange + opaque when this layer holds the above slot. The
-   active look is keyed on both .is-active and aria-pressed="true" so either
-   stays visually correct. Hidden in-place while the layer itself is off. */
-.nlsc-floatbox-top { flex-shrink: 0; width: 26px; height: 22px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.35); background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.05s; }
-.nlsc-floatbox-top:hover { opacity: 1; }
-.nlsc-floatbox-top:active { transform: scale(0.94); }
-.nlsc-floatbox-top.is-active, .nlsc-floatbox-top[aria-pressed="true"] { background: #ff9500; border-color: #ff9500; color: #fff; opacity: 1; }
-.nlsc-floatbox-top:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
-.nlsc-floatbox-top:disabled { visibility: hidden; pointer-events: none; }
-.nlsc-floatbox-top svg { width: 14px; height: 14px; display: block; pointer-events: none; }
+/* Integrated On_Top_Control: seamless full-height right cap inside the ON pill.
+   Hidden via display:none when the layer is off so the label spans full width. */
+.nlsc-floatbox-top { flex-shrink: 0; width: 26px; align-self: stretch; border: none; border-left: 1px solid rgba(255,255,255,0.24); border-radius: 0; background: rgba(0,0,0,0.10); color: #ffffff; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.9; transition: background-color 0.15s, opacity 0.15s; }
+.nlsc-floatbox-top:hover { opacity: 1; background: rgba(0,0,0,0.22); }
+.nlsc-floatbox-top:active { background: rgba(0,0,0,0.30); }
+.nlsc-floatbox-top.is-active, .nlsc-floatbox-top[aria-pressed="true"] { background: #d97706; border-left-color: rgba(255,255,255,0.32); color: #ffffff; opacity: 1; }
+.nlsc-floatbox-top.is-active:hover, .nlsc-floatbox-top[aria-pressed="true"]:hover { background: #b45309; }
+.nlsc-floatbox-top:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.65); }
+.nlsc-floatbox-top:disabled { display: none; }
+.nlsc-floatbox-top svg { width: 16px; height: 16px; display: block; pointer-events: none; }
 
-[wz-theme="dark"] .nlsc-floatbox { background: #1f2024; border-color: rgba(255,255,255,0.12); }
+/* Subtle bottom-right resize grip for Issue #19 adjustable panel dimensions. */
+.nlsc-floatbox-resize { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; padding: 0; border: none; background: transparent; color: inherit; opacity: 0.45; cursor: nwse-resize; display: inline-flex; align-items: flex-end; justify-content: flex-end; z-index: 2; }
+.nlsc-floatbox-resize:hover { opacity: 0.9; }
+.nlsc-floatbox-resize:focus-visible { outline: none; opacity: 1; box-shadow: 0 0 0 2px rgba(24,96,60,0.35); }
+.nlsc-floatbox-resize svg { width: 10px; height: 10px; display: block; pointer-events: none; }
+
+[wz-theme="dark"] .nlsc-floatbox { background: rgba(27,31,29,0.95); border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b; }
 [wz-theme="dark"] .nlsc-floatbox-header { border-bottom-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); }
-[wz-theme="dark"] .nlsc-floatbox-eyecare { border-bottom-color: rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); }
-[wz-theme="dark"] .nlsc-floatbox-slider { background-color: rgba(120,120,128,0.5); }
+[wz-theme="dark"] .nlsc-floatbox-eyecare { background: rgba(255,255,255,0.08); }
+[wz-theme="dark"] .nlsc-floatbox-mode:hover { background: rgba(255,255,255,0.09); }
+[wz-theme="dark"] .nlsc-floatbox-close:hover { background: rgba(255,255,255,0.14); }
+[wz-theme="dark"] .nlsc-floatbox-row.is-hidden { background: rgba(255,255,255,0.05); border-color: rgba(226,132,132,0.36); color: #e28484; }
+[wz-theme="dark"] .nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle:hover { background: rgba(226,132,132,0.14); }
 `;
     /**
      * Inline "bring to front" glyph (dim back square + filled front square),
@@ -1834,12 +1954,16 @@
      * the orange active background).
      */
     const ABOVE_GLYPH_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-        '<rect x="2" y="5.5" width="7.5" height="7.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.55"/>' +
-        '<rect x="6.5" y="2" width="7.5" height="7.5" rx="1.4" fill="currentColor"/>' +
+        '<rect x="1.5" y="5.5" width="8.5" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.9" opacity="0.78"/>' +
+        '<rect x="6" y="1.5" width="8.5" height="8.5" rx="1.6" fill="currentColor"/>' +
         "</svg>";
     /** Inline "close" glyph (an ×) for the header's Close_Control. */
     const CLOSE_GLYPH_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true">' +
         '<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
+        "</svg>";
+    /** Inline diagonal grip lines for the bottom-right resize handle. */
+    const RESIZE_GLYPH_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true">' +
+        '<path d="M3 11L11 3M7 11L11 7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
         "</svg>";
     function injectStyles() {
         if (typeof document === "undefined")
@@ -1873,6 +1997,7 @@
         let devBadgeEl = null;
         let closeBtnEl = null;
         let eyeCareBarEl = null;
+        let resizeHandleEl = null;
         let eyeCareBtns = [];
         // Deferred-attach interval handle, active only while document.body is absent.
         let attachTimer = null;
@@ -1890,6 +2015,13 @@
         let dragOffsetX = 0;
         let dragOffsetY = 0;
         let dragPointerId = null;
+        // Resize state for bottom-right pointer drag handle.
+        let resizing = false;
+        let resizeStartX = 0;
+        let resizeStartY = 0;
+        let resizeStartW = 0;
+        let resizeStartH = 0;
+        let resizePointerId = null;
         function resolveRoot() {
             if (deps.root)
                 return deps.root;
@@ -1943,12 +2075,19 @@
             // Row container; populated by renderRows() in task 4.1.
             const rows = document.createElement("div");
             rows.className = "nlsc-floatbox-rows";
+            const resizeHandle = document.createElement("div");
+            resizeHandle.className = "nlsc-floatbox-resize";
+            resizeHandle.setAttribute("role", "separator");
+            resizeHandle.innerHTML = RESIZE_GLYPH_SVG;
             el.appendChild(header);
             el.appendChild(eyeCareBar);
             el.appendChild(rows);
+            el.appendChild(resizeHandle);
             rowsEl = rows;
+            resizeHandleEl = resizeHandle;
             updateStaticLocaleUi(controller.getLocale());
             wireDrag(header);
+            wireResize(resizeHandle);
             // Keep rapid toggle clicks or scroll gestures over the floating box from
             // triggering double-click zoom / wheel zoom on WME's map underneath.
             el.addEventListener("dblclick", (e) => e.stopPropagation());
@@ -1965,6 +2104,33 @@
             if (!element)
                 return;
             element.style.opacity = String(clampOpacity(state.floatBox.opacity));
+        }
+        /** Apply persisted width/height (or compact defaults when null). */
+        function applySize() {
+            if (!element)
+                return;
+            const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+            const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+            const rawW = typeof state.floatBox.width === "number" &&
+                Number.isFinite(state.floatBox.width) &&
+                state.floatBox.width > 0
+                ? state.floatBox.width
+                : DEFAULT_WIDTH;
+            const maxW = vw > 0 ? Math.max(MIN_WIDTH, vw) : Infinity;
+            const width = Math.max(MIN_WIDTH, Math.min(maxW, Math.round(rawW)));
+            element.style.width = `${width}px`;
+            if (typeof state.floatBox.height === "number" &&
+                Number.isFinite(state.floatBox.height) &&
+                state.floatBox.height > 0) {
+                const maxH = vh > 0 ? Math.max(MIN_HEIGHT, vh) : Infinity;
+                const height = Math.max(MIN_HEIGHT, Math.min(maxH, Math.round(state.floatBox.height)));
+                element.style.height = `${height}px`;
+                element.classList.add("is-resized");
+            }
+            else {
+                element.style.height = "";
+                element.classList.remove("is-resized");
+            }
         }
         /**
          * Apply the resolved top-left position to the element's inline style. Resolved
@@ -2080,6 +2246,74 @@
             handle.addEventListener("pointercancel", endDrag);
         }
         /**
+         * Bind pointer-based resizing to the bottom-right grip handle. Double-click
+         * resets width and height back to compact defaults (`null`).
+         */
+        function wireResize(handle) {
+            handle.addEventListener("pointerdown", (e) => {
+                if (!element)
+                    return;
+                const rect = element.getBoundingClientRect();
+                const parsedW = parseInt(element.style.width, 10);
+                const parsedH = parseInt(element.style.height, 10);
+                resizeStartX = e.clientX;
+                resizeStartY = e.clientY;
+                resizeStartW = rect.width || (Number.isFinite(parsedW) ? parsedW : DEFAULT_WIDTH);
+                resizeStartH = rect.height || (Number.isFinite(parsedH) ? parsedH : MIN_HEIGHT);
+                resizing = true;
+                resizePointerId = e.pointerId;
+                if (typeof handle.setPointerCapture === "function") {
+                    handle.setPointerCapture(e.pointerId);
+                }
+                handle.style.userSelect = "none";
+                e.preventDefault();
+                e.stopPropagation();
+            });
+            handle.addEventListener("pointermove", (e) => {
+                if (!resizing || !element)
+                    return;
+                const rect = element.getBoundingClientRect();
+                const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+                const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+                const maxW = vw > 0 ? Math.max(MIN_WIDTH, vw - Math.max(0, rect.left)) : Infinity;
+                const maxH = vh > 0 ? Math.max(MIN_HEIGHT, vh - Math.max(0, rect.top)) : Infinity;
+                const nextW = Math.round(Math.max(MIN_WIDTH, Math.min(maxW, resizeStartW + (e.clientX - resizeStartX))));
+                const nextH = Math.round(Math.max(MIN_HEIGHT, Math.min(maxH, resizeStartH + (e.clientY - resizeStartY))));
+                element.style.width = `${nextW}px`;
+                element.style.height = `${nextH}px`;
+                element.classList.add("is-resized");
+                e.stopPropagation();
+            });
+            const endResize = (e) => {
+                if (!resizing)
+                    return;
+                resizing = false;
+                if (resizePointerId !== null &&
+                    typeof handle.releasePointerCapture === "function") {
+                    handle.releasePointerCapture(resizePointerId);
+                }
+                resizePointerId = null;
+                handle.style.userSelect = "";
+                if (element) {
+                    const w = parseInt(element.style.width, 10);
+                    const h = parseInt(element.style.height, 10);
+                    state.floatBox.width = Number.isFinite(w) && w >= MIN_WIDTH ? w : null;
+                    state.floatBox.height = Number.isFinite(h) && h >= MIN_HEIGHT ? h : null;
+                    saveState(state);
+                }
+                e.stopPropagation();
+            };
+            handle.addEventListener("pointerup", endResize);
+            handle.addEventListener("pointercancel", endResize);
+            handle.addEventListener("dblclick", (e) => {
+                state.floatBox.width = null;
+                state.floatBox.height = null;
+                saveState(state);
+                applySize();
+                e.stopPropagation();
+            });
+        }
+        /**
          * Rebuild the layer list on structural changes (mount or order/add/remove).
          * Visibility and above-slot updates use [[updateRowVisible]] / [[updateRowAbove]]
          * to mutate existing row nodes in-place without interrupting transitions.
@@ -2131,16 +2365,13 @@
             checkbox.addEventListener("change", () => {
                 controller.setVisible(code, checkbox.checked);
             });
-            const toggleSlider = document.createElement("span");
-            toggleSlider.className = "nlsc-floatbox-slider";
-            toggleLabel.appendChild(checkbox);
-            toggleLabel.appendChild(toggleSlider);
-            row.appendChild(toggleLabel);
             const label = document.createElement("span");
             label.className = "nlsc-floatbox-label";
             label.textContent = layerTitle;
             label.title = formatLayerTooltip(layer, locale);
-            row.appendChild(label);
+            toggleLabel.appendChild(checkbox);
+            toggleLabel.appendChild(label);
+            row.appendChild(toggleLabel);
             const active = state.aboveCode === code;
             const topBtn = document.createElement("button");
             topBtn.type = "button";
@@ -2149,17 +2380,12 @@
             topBtn.setAttribute("aria-pressed", active ? "true" : "false");
             topBtn.disabled = !visible;
             topBtn.innerHTML = ABOVE_GLYPH_SVG;
-            topBtn.addEventListener("click", () => {
+            topBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
                 // Defensive guard: ignore activations targeting a hidden layer.
                 if (!state.visible[code])
                     return;
                 controller.setAbove(code, state.aboveCode !== code);
-            });
-            row.addEventListener("click", (e) => {
-                const target = e.target;
-                if (target && (toggleLabel.contains(target) || topBtn.contains(target)))
-                    return;
-                controller.setVisible(code, !Boolean(state.visible[code]));
             });
             row.appendChild(topBtn);
             rowRefsByCode.set(code, { row, checkbox, topBtn });
@@ -2191,6 +2417,10 @@
             if (eyeCareBarEl) {
                 eyeCareBarEl.setAttribute("aria-label", msg.eyeCareHeading);
             }
+            if (resizeHandleEl) {
+                resizeHandleEl.title = msg.floatBoxResizeTitle;
+                resizeHandleEl.setAttribute("aria-label", msg.floatBoxResizeTitle);
+            }
             for (const btn of eyeCareBtns) {
                 const mode = btn.dataset.mode;
                 const text = getEyeCareText(mode, locale);
@@ -2210,6 +2440,11 @@
          * already attached is a no-op beyond re-applying opacity/position. Returns
          * `false` when the root (document.body) is not yet available.
          */
+        function applyFontSizeVar(size) {
+            if (typeof document === "undefined" || !document.documentElement)
+                return;
+            document.documentElement.style.setProperty("--nlsc-font-base", `${size}px`);
+        }
         function mount() {
             ensureElement();
             const target = resolveRoot();
@@ -2217,7 +2452,9 @@
                 return false;
             if (element.parentNode !== target)
                 target.appendChild(element);
+            applyFontSizeVar(controller.getFontSize());
             applyOpacity();
+            applySize();
             applyPosition();
             updateStaticLocaleUi(controller.getLocale());
             updateEyeCareUi(controller.getEyeCareMode());
@@ -2293,6 +2530,7 @@
             devBadgeEl = null;
             closeBtnEl = null;
             eyeCareBarEl = null;
+            resizeHandleEl = null;
             element = null;
             rowsEl = null;
         }
@@ -2305,6 +2543,7 @@
         controller.onAboveChange((code, above) => updateRowAbove(code, above));
         controller.onOrderChange(() => renderRows());
         controller.onEyeCareChange((mode) => updateEyeCareUi(mode));
+        controller.onFontSizeChange((size) => applyFontSizeVar(size));
         controller.onLanguageChange((locale) => {
             updateStaticLocaleUi(locale);
             renderRows();
@@ -2341,6 +2580,7 @@
             this.orderListeners = [];
             this.eyeCareListeners = [];
             this.languageListeners = [];
+            this.fontSizeListeners = [];
             this.byCode = new Map(bindings.map((b) => [b.layer.code, b]));
         }
         setVisible(code, visible) {
@@ -2500,6 +2740,27 @@
         onLanguageChange(handler) {
             this.languageListeners.push(handler);
         }
+        getFontSize() {
+            const raw = this.state.fontSize;
+            if (typeof raw !== "number" || !Number.isFinite(raw)) {
+                return DEFAULT_FONT_SIZE;
+            }
+            return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(raw)));
+        }
+        setFontSize(size) {
+            if (typeof size !== "number" || !Number.isFinite(size))
+                return;
+            const clamped = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(size)));
+            if (this.getFontSize() === clamped)
+                return;
+            this.state.fontSize = clamped;
+            saveState(this.state);
+            for (const fn of this.fontSizeListeners)
+                fn(clamped);
+        }
+        onFontSizeChange(handler) {
+            this.fontSizeListeners.push(handler);
+        }
     }
     function arraysEqual(a, b) {
         if (a.length !== b.length)
@@ -2529,6 +2790,32 @@
             return true;
         return false;
     }
+    /**
+     * Layers that must stay visible even above a pinned ("above objects") NLSC
+     * overlay:
+     * - Active OpenLayers drawing handlers (`OpenLayers.Handler.Path`, `.Polygon`,
+     *   `.Point`, etc.) and WME's `sketch` layer so newly drawn road geometry is
+     *   never obscured mid-edit.
+     * - Junction Angle Info (`junction_angles`) turn-angle overlay icons.
+     */
+    const JUNCTION_ANGLES_RE = /^junction[_\s-]*angles?$/i;
+    function isTopOverlayLayer(layer) {
+        const l = layer;
+        if (!l)
+            return false;
+        if (typeof l.name === "string") {
+            if (l.name.startsWith("OpenLayers.Handler."))
+                return true;
+            if (l.name === "sketch")
+                return true;
+            if (JUNCTION_ANGLES_RE.test(l.name))
+                return true;
+        }
+        if (typeof l.uniqueName === "string" && JUNCTION_ANGLES_RE.test(l.uniqueName)) {
+            return true;
+        }
+        return false;
+    }
     function restackLayers(olMap, tileLayersByCode, order, aboveCodes = new Set()) {
         const base = olMap.baseLayer;
         const snapshot = [...olMap.layers];
@@ -2550,16 +2837,18 @@
         // layer goes first (lowest index), the top-of-band layer last (highest).
         const belowLowestFirst = belowTopFirst.slice().reverse();
         const aboveLowestFirst = aboveTopFirst.slice().reverse();
-        // Imagery first (preserve existing relative order so toggling one aerial
-        // on/off doesn't shuffle the others), then our below-band, then editor
-        // layers, then our above-band on top of everything.
+        // Four-band stack (low → high):
+        //   [imagery…, below NLSC…, editor objects…, above NLSC…, active drawing + junction angles…]
         const imagery = snapshot.filter((l) => !nlscSet.has(l) && isImageryLayer(l, base));
-        const others = snapshot.filter((l) => !nlscSet.has(l) && !isImageryLayer(l, base));
+        const nonImagery = snapshot.filter((l) => !nlscSet.has(l) && !isImageryLayer(l, base));
+        const editorOthers = nonImagery.filter((l) => !isTopOverlayLayer(l));
+        const topOverlays = nonImagery.filter((l) => isTopOverlayLayer(l));
         const target = [
             ...imagery,
             ...belowLowestFirst,
-            ...others,
+            ...editorOthers,
             ...aboveLowestFirst,
+            ...topOverlays,
         ];
         // Skip no-op writes — each setLayerIndex re-applies CSS z-indexes across
         // every layer in olMap.layers, so suppressing redundant calls matters.
@@ -2827,6 +3116,9 @@
         console.log(`[${SCRIPT_ID}] registered ${defaultEntries.length} default NLSC tile layers`);
         const detectedLocale = detectWmeLocale(sdk, uw);
         const controller = new NlscController(state, defaultEntries.map(({ layer, tileLayer }) => bindingFor(layer, tileLayer)), detectedLocale);
+        if (typeof document !== "undefined" && document.documentElement) {
+            document.documentElement.style.setProperty("--nlsc-font-base", `${controller.getFontSize()}px`);
+        }
         try {
             sdk.Events.on({
                 eventName: "wme-user-settings-changed",

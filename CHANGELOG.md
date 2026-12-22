@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1](https://github.com/lati0s/wme-nlsc-overlay/releases/tag/v0.5.1) — 2026-12-22
+
+[Compare `v0.5.0...v0.5.1`](https://github.com/lati0s/wme-nlsc-overlay/compare/v0.5.0...v0.5.1)
+
+### Features
+
+- **ui:** resizable floating panel, scalable typography, and visual redesign ([`676c9e6`](https://github.com/lati0s/wme-nlsc-overlay/commit/676c9e6640fa3af9510abd764d6fe7f692d2144a))
+
+### Bug Fixes
+
+- **restack:** keep drawing handlers and Junction Angle Info above pinned layers ([`a1630f0`](https://github.com/lati0s/wme-nlsc-overlay/commit/a1630f0ae67d09654b444d44213eeb34facb2825))
+
+**Install:** [`wme-nlsc-overlay.user.js`](https://github.com/lati0s/wme-nlsc-overlay/releases/download/v0.5.1/wme-nlsc-overlay.user.js) — open with Tampermonkey/Violentmonkey/Greasemonkey to install.
+Always-latest link: [`releases/latest/download/wme-nlsc-overlay.user.js`](https://github.com/lati0s/wme-nlsc-overlay/releases/latest/download/wme-nlsc-overlay.user.js).
 ## [0.5.0](https://github.com/lati0s/wme-nlsc-overlay/releases/tag/v0.5.0) — 2026-12-16
 
 [Compare `v0.4.1...v0.5.0`](https://github.com/lati0s/wme-nlsc-overlay/compare/v0.4.1...v0.5.0)
