@@ -223,6 +223,12 @@ const SCRIPT_VERSION =
     defaultEntries.map(({ layer, tileLayer }) => bindingFor(layer, tileLayer)),
     detectedLocale,
   );
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.style.setProperty(
+      "--nlsc-font-base",
+      `${controller.getFontSize()}px`,
+    );
+  }
   try {
     sdk.Events.on({
       eventName: "wme-user-settings-changed",

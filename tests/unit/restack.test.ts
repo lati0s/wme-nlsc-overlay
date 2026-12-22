@@ -339,4 +339,61 @@ describe("restackLayers", () => {
     expect(map.layers.indexOf(sat)).toBeLessThan(map.layers.indexOf(emap));
     expect(map.layers.indexOf(sat)).toBeLessThan(map.layers.indexOf(town));
   });
+
+  it("keeps active drawing layers and junction_angles above a pinned NLSC overlay", () => {
+    const placeholder: FakeLayer = { name: "BASE_LAYER", isBaseLayer: true };
+    const roads: FakeLayer = { name: "roads" };
+    const segments: FakeLayer = { name: "segments" };
+    const venues: FakeLayer = { name: "venues" };
+    const sketch: FakeLayer = { name: "sketch" };
+    const junctionAngles: FakeLayer = { name: "junction_angles" };
+    const handlerPath: FakeLayer = { name: "OpenLayers.Handler.Path" };
+    const handlerPolygon: FakeLayer = { name: "OpenLayers.Handler.Polygon" };
+    const emap16: FakeLayer = { name: "EMAP16" };
+    const town: FakeLayer = { name: "TOWN" };
+
+    const map = makeFakeMap(
+      [
+        placeholder,
+        roads,
+        segments,
+        venues,
+        sketch,
+        junctionAngles,
+        handlerPath,
+        handlerPolygon,
+        town,
+        emap16,
+      ],
+      placeholder,
+    );
+    const byCode = new Map<string, FakeLayer>([
+      ["EMAP16", emap16],
+      ["TOWN", town],
+    ]);
+
+    restackLayers(map, byCode, ["EMAP16", "TOWN"], new Set(["EMAP16"]));
+
+    expect(names(map)).toEqual([
+      "BASE_LAYER",
+      "TOWN",
+      "roads",
+      "segments",
+      "venues",
+      "EMAP16",
+      "sketch",
+      "junction_angles",
+      "OpenLayers.Handler.Path",
+      "OpenLayers.Handler.Polygon",
+    ]);
+
+    // Dynamically adding OpenLayers.Handler.Path mid-edit and restacking keeps it on top.
+    map.layers.splice(map.layers.indexOf(handlerPath), 1);
+    map.layers.push(handlerPath);
+    restackLayers(map, byCode, ["EMAP16", "TOWN"], new Set(["EMAP16"]));
+    expect(map.layers.indexOf(handlerPath)).toBeGreaterThan(map.layers.indexOf(emap16));
+    expect(map.layers.indexOf(junctionAngles)).toBeGreaterThan(map.layers.indexOf(emap16));
+    expect(map.layers.indexOf(sketch)).toBeGreaterThan(map.layers.indexOf(emap16));
+    expect(map.layers.indexOf(emap16)).toBeGreaterThan(map.layers.indexOf(segments));
+  });
 });

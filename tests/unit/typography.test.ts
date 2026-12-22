@@ -30,7 +30,7 @@ const makeState = (): NlscState => ({
   eyeCareMode: "off",
 });
 
-function parseFontSizes(cssText: string): Array<{ selector: string; sizePx: number }> {
+function parseFontSizes(cssText: string, basePx = 15): Array<{ selector: string; sizePx: number }> {
   const results: Array<{ selector: string; sizePx: number }> = [];
   const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
   const ruleRe = /([^{}]+)\{([^{}]+)\}/g;
@@ -38,10 +38,22 @@ function parseFontSizes(cssText: string): Array<{ selector: string; sizePx: numb
   while ((m = ruleRe.exec(stripped))) {
     const selector = m[1].trim();
     const decls = m[2];
-    const sizeMatch = /font-size:\s*([0-9.]+)(px|em|rem)\b/i.exec(decls);
-    if (sizeMatch) {
-      expect(sizeMatch[2].toLowerCase()).toBe("px");
-      results.push({ selector, sizePx: Number(sizeMatch[1]) });
+    const declMatch = /font-size:\s*([^;]+);/i.exec(decls);
+    if (!declMatch) continue;
+    const expr = declMatch[1].trim();
+    const literalMatch = /^([0-9.]+)px$/i.exec(expr);
+    const varMatch = /^var\(--nlsc-font-base,\s*([0-9.]+)px\)$/i.exec(expr);
+    const calcMatch = /^calc\(var\(--nlsc-font-base,\s*([0-9.]+)px\)\s*\*\s*([0-9.]+)\)$/i.exec(expr);
+    if (literalMatch) {
+      results.push({ selector, sizePx: Number(literalMatch[1]) });
+    } else if (varMatch) {
+      expect(Number(varMatch[1])).toBe(15);
+      results.push({ selector, sizePx: basePx });
+    } else if (calcMatch) {
+      expect(Number(calcMatch[1])).toBe(15);
+      results.push({ selector, sizePx: Math.round(basePx * Number(calcMatch[2])) });
+    } else {
+      throw new Error(`Unexpected font-size expression for ${selector}: ${expr}`);
     }
   }
   return results;
@@ -51,9 +63,10 @@ describe("tiered typography scale", () => {
   beforeEach(() => {
     document.head.innerHTML = "";
     document.body.innerHTML = "";
+    document.documentElement.style.removeProperty("--nlsc-font-base");
   });
 
-  it("enforces tiered font sizes (>=16px reading, 15px UI, >=13px secondary, >=11px badges)", () => {
+  it("enforces proportional tiered font sizes driven by --nlsc-font-base", () => {
     const layer = makeLayer("EMAP5");
     const state = makeState();
     const controller = new NlscController(state, [
@@ -91,13 +104,13 @@ describe("tiered typography scale", () => {
     expect(termsCss).toBeTruthy();
 
     const allSizes = [
-      ...parseFontSizes(sidebarCss),
-      ...parseFontSizes(floatboxCss),
-      ...parseFontSizes(termsCss),
+      ...parseFontSizes(sidebarCss, 15),
+      ...parseFontSizes(floatboxCss, 15),
+      ...parseFontSizes(termsCss, 15),
     ];
     const bySelector = new Map(allSizes.map((r) => [r.selector, r.sizePx]));
 
-    // Reading content & headings
+    // Reading content & headings (base 15px)
     expect(bySelector.get(".nlsc-modal-body")).toBe(16);
     expect(bySelector.get(".nlsc-modal-body h3")).toBeGreaterThanOrEqual(16);
     expect(bySelector.get(".nlsc-modal-title")).toBeGreaterThanOrEqual(16);
@@ -105,11 +118,11 @@ describe("tiered typography scale", () => {
 
     // Primary UI controls
     expect(bySelector.get(".nlsc-panel")).toBe(15);
-    expect(bySelector.get(".nlsc-floatbox")).toBe(15);
+    expect(bySelector.get(".nlsc-floatbox")).toBe(13);
     expect(bySelector.get(".nlsc-select")).toBe(15);
     expect(bySelector.get(".nlsc-btn-primary")).toBe(15);
-    expect(bySelector.get(".nlsc-eyecare-btn")).toBe(15);
-    expect(bySelector.get(".nlsc-floatbox-mode")).toBe(15);
+    expect(bySelector.get(".nlsc-eyecare-btn, .nlsc-lang-btn")).toBe(15);
+    expect(bySelector.get(".nlsc-floatbox-mode")).toBe(13);
     expect(bySelector.get(".nlsc-popover-label")).toBe(15);
 
     // Floor check: >=11px for uppercase badges, >=13px for all other text
@@ -120,5 +133,30 @@ describe("tiered typography scale", () => {
         expect(sizePx, `${selector} should be >= 13px`).toBeGreaterThanOrEqual(13);
       }
     }
+
+    // Live proportional font scaling via sidebar slider & controller
+    expect(document.documentElement.style.getPropertyValue("--nlsc-font-base")).toBe("15px");
+    const fontSlider = tabPane.querySelector(".nlsc-font-slider") as HTMLInputElement;
+    const fontValue = tabPane.querySelector(".nlsc-font-value") as HTMLElement;
+    expect(fontSlider).not.toBeNull();
+    expect(fontSlider.value).toBe("15");
+    expect(fontValue.textContent).toBe("15px");
+
+    fontSlider.value = "18";
+    fontSlider.dispatchEvent(new Event("input"));
+    expect(controller.getFontSize()).toBe(18);
+    expect(state.fontSize).toBe(18);
+    expect(fontValue.textContent).toBe("18px");
+    expect(document.documentElement.style.getPropertyValue("--nlsc-font-base")).toBe("18px");
+
+    controller.setFontSize(16);
+    expect(fontSlider.value).toBe("16");
+    expect(fontValue.textContent).toBe("16px");
+    expect(document.documentElement.style.getPropertyValue("--nlsc-font-base")).toBe("16px");
+
+    // Double-click resets back to 15px default.
+    fontValue.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(controller.getFontSize()).toBe(15);
+    expect(document.documentElement.style.getPropertyValue("--nlsc-font-base")).toBe("15px");
   });
 });

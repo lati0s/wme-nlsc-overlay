@@ -16,6 +16,10 @@ export interface FloatBoxState {
   x: number | null;
   /** Last on-screen y position in px from the viewport top; `null` = default. */
   y: number | null;
+  /** Last user-resized width in px; `null` = compact default width. */
+  width?: number | null;
+  /** Last user-resized height in px; `null` = auto-fit compact height. */
+  height?: number | null;
 }
 
 /** Persisted user preferences for NLSC overlay layers. */
@@ -58,14 +62,27 @@ export interface NlscState {
   eyeCareMode?: EyeCareMode;
   /** UI language preference ("auto" follows WME's active locale). */
   language?: LanguagePref;
+  /** Base UI font size in px (`12`–`20`, default `15`); other text scales proportionally. */
+  fontSize?: number;
 }
+
+export const DEFAULT_FONT_SIZE = 15;
+export const MIN_FONT_SIZE = 12;
+export const MAX_FONT_SIZE = 20;
 
 const STORAGE_KEY = "wme-nlsc-overlay:state";
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
+function parseFontSize(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return DEFAULT_FONT_SIZE;
+  }
+  return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(value)));
+}
+
 /** Default floating-box settings, used on fresh installs and as fallbacks. */
 function defaultFloatBox(): FloatBoxState {
-  return { enabled: true, opacity: 0.9, x: null, y: null };
+  return { enabled: true, opacity: 0.9, x: null, y: null, width: null, height: null };
 }
 
 /**
@@ -85,7 +102,15 @@ function parseFloatBox(value: unknown): FloatBoxState {
     typeof raw.x === "number" && Number.isFinite(raw.x) ? raw.x : null;
   const y =
     typeof raw.y === "number" && Number.isFinite(raw.y) ? raw.y : null;
-  return { enabled, opacity, x, y };
+  const width =
+    typeof raw.width === "number" && Number.isFinite(raw.width) && raw.width > 0
+      ? raw.width
+      : null;
+  const height =
+    typeof raw.height === "number" && Number.isFinite(raw.height) && raw.height > 0
+      ? raw.height
+      : null;
+  return { enabled, opacity, x, y, width, height };
 }
 
 function emptyState(): NlscState {
@@ -100,6 +125,7 @@ function emptyState(): NlscState {
     floatBox: defaultFloatBox(),
     eyeCareMode: "off",
     language: "auto",
+    fontSize: DEFAULT_FONT_SIZE,
   };
 }
 
@@ -166,6 +192,7 @@ export function loadState(): NlscState {
       floatBox: parseFloatBox(parsed?.floatBox),
       eyeCareMode: isEyeCareMode(parsed?.eyeCareMode) ? parsed.eyeCareMode : "off",
       language: isLanguagePref(parsed?.language) ? parsed.language : "auto",
+      fontSize: parseFontSize(parsed?.fontSize),
     };
   } catch {
     return emptyState();

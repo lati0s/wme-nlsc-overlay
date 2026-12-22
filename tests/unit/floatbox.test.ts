@@ -920,18 +920,23 @@ describe("row interaction and in-place DOM updates", () => {
       order: ["A", "B"],
       visible: ["A"],
     });
+    // Attach to document.body so jsdom runs native <label> -> <input> change dispatch.
+    document.body.appendChild(root);
+    try {
+      const labelB = Array.from(root.querySelectorAll(".nlsc-floatbox-label")).find(
+        (el) => el.textContent === "Bravo",
+      ) as HTMLElement;
+      labelB.click();
+      expect(state.visible.B).toBe(true);
+      expect(toggleByName("Bravo").checked).toBe(true);
 
-    const labelB = Array.from(root.querySelectorAll(".nlsc-floatbox-label")).find(
-      (el) => el.textContent === "Bravo",
-    ) as HTMLElement;
-    labelB.click();
-    expect(state.visible.B).toBe(true);
-    expect(toggleByName("Bravo").checked).toBe(true);
-
-    // Clicking On_Top_Control on Alpha should only toggle aboveCode, not visibility.
-    topByName("Alpha").click();
-    expect(state.aboveCode).toBe("A");
-    expect(state.visible.A).toBe(true);
+      // Clicking On_Top_Control on Alpha should only toggle aboveCode, not visibility.
+      topByName("Alpha").click();
+      expect(state.aboveCode).toBe("A");
+      expect(state.visible.A).toBe(true);
+    } finally {
+      root.remove();
+    }
   });
 
   it("preserves row DOM node identity across visibility and above-slot updates", () => {
@@ -994,5 +999,145 @@ describe("eye-care mode switcher in floatbox", () => {
     controller.setEyeCareMode("soft-dark");
     expect(modeBtn("soft-dark").getAttribute("aria-pressed")).toBe("true");
     expect(modeBtn("paper").getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+describe("compact combined toggle pill (Scheme B) and adjustable resize (Issue #19)", () => {
+  function firePointer(
+    target: EventTarget,
+    type: string,
+    clientX: number,
+    clientY: number,
+    pointerId = 1,
+  ): void {
+    const EventCtor =
+      typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+    const ev = new EventCtor(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX,
+      clientY,
+    });
+    Object.defineProperty(ev, "pointerId", { value: pointerId });
+    target.dispatchEvent(ev);
+  }
+
+  it("mounts at compact default width (180px) with auto height and Scheme B pill toggle", () => {
+    const { root } = setupMulti({
+      layers: [
+        ["EMAP5", "臺灣通用電子地圖"],
+        ["TOWN", "鄉鎮區界"],
+      ],
+      order: ["EMAP5", "TOWN"],
+      visible: ["EMAP5"],
+    });
+
+    const box = root.querySelector(".nlsc-floatbox") as HTMLElement;
+    expect(box.style.width).toBe("180px");
+    expect(box.style.height).toBe("");
+    expect(box.classList.contains("is-resized")).toBe(false);
+
+    // Combined pill wraps checkbox and label; no separate slider switch.
+    expect(root.querySelector(".nlsc-floatbox-slider")).toBeNull();
+    const firstToggle = root.querySelector(".nlsc-floatbox-toggle") as HTMLLabelElement;
+    expect(firstToggle.querySelector(".nlsc-floatbox-checkbox")).not.toBeNull();
+    expect(firstToggle.querySelector(".nlsc-floatbox-label")?.textContent).toBe(
+      "臺灣通用電子地圖",
+    );
+
+    // Scheme B unified split-pill stylesheet colors (Survey Pine #18603c + white,
+    // Cadastral Brick #9a2b2b on white when OFF, seamless divider for embedded pin).
+    const css = document.getElementById("nlsc-floatbox-styles")?.textContent ?? "";
+    expect(css).toContain("#18603c");
+    expect(css).toContain("#9a2b2b");
+    expect(css).toContain("gap: 0;");
+    expect(css).toContain("border-left: 1px solid rgba(255,255,255,0.24);");
+    expect(css).toContain("[wz-theme=\"dark\"] .nlsc-floatbox-row.is-hidden");
+  });
+
+  it("does not accidentally toggle visibility when clicking row gap outside pill button", () => {
+    const { root, state, rowEls, topByName } = setupMulti({
+      layers: [["A", "Alpha"]],
+      order: ["A"],
+      visible: ["A"],
+    });
+    rowEls()[0].click();
+    expect(state.visible.A).toBe(true);
+
+    topByName("Alpha").click();
+    expect(state.aboveCode).toBe("A");
+    expect(state.visible.A).toBe(true);
+  });
+
+  it("resizes via bottom-right handle, clamps to minimums, persists, restores, and resets on dblclick", () => {
+    const prevW = window.innerWidth;
+    const prevH = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 720, configurable: true });
+
+    try {
+      const { root, state } = setupMulti({
+        layers: [["A", "Alpha"]],
+        order: ["A"],
+        visible: ["A"],
+      });
+      const box = root.querySelector(".nlsc-floatbox") as HTMLElement;
+      const handle = root.querySelector(".nlsc-floatbox-resize") as HTMLElement;
+      expect(handle).not.toBeNull();
+
+      vi.spyOn(box, "getBoundingClientRect").mockReturnValue({
+        left: 80,
+        top: 100,
+        width: 180,
+        height: 120,
+        right: 260,
+        bottom: 220,
+        x: 80,
+        y: 100,
+        toJSON: () => ({}),
+      } as DOMRect);
+
+      // Drag larger.
+      firePointer(handle, "pointerdown", 260, 220);
+      firePointer(handle, "pointermove", 360, 340);
+      firePointer(handle, "pointerup", 360, 340);
+      expect(box.style.width).toBe("280px");
+      expect(box.style.height).toBe("240px");
+      expect(box.classList.contains("is-resized")).toBe(true);
+      expect(state.floatBox.width).toBe(280);
+      expect(state.floatBox.height).toBe(240);
+
+      // Drag below minimums -> clamped to 150x90.
+      firePointer(handle, "pointerdown", 360, 340);
+      firePointer(handle, "pointermove", 100, 100);
+      firePointer(handle, "pointerup", 100, 100);
+      expect(box.style.width).toBe("150px");
+      expect(box.style.height).toBe("90px");
+      expect(state.floatBox.width).toBe(150);
+      expect(state.floatBox.height).toBe(90);
+
+      // Re-mount restores persisted size.
+      const restored = setupMulti({
+        layers: [["A", "Alpha"]],
+        order: ["A"],
+        visible: ["A"],
+        floatBox: { width: 250, height: 190 },
+      });
+      const restoredBox = restored.root.querySelector(".nlsc-floatbox") as HTMLElement;
+      expect(restoredBox.style.width).toBe("250px");
+      expect(restoredBox.style.height).toBe("190px");
+      expect(restoredBox.classList.contains("is-resized")).toBe(true);
+
+      // Double-click handle resets back to compact default.
+      handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+      expect(state.floatBox.width).toBeNull();
+      expect(state.floatBox.height).toBeNull();
+      expect(box.style.width).toBe("180px");
+      expect(box.style.height).toBe("");
+      expect(box.classList.contains("is-resized")).toBe(false);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: prevW, configurable: true });
+      Object.defineProperty(window, "innerHeight", { value: prevH, configurable: true });
+    }
   });
 });

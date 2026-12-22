@@ -79,6 +79,8 @@ describe("loadState floatBox defaults", () => {
       opacity: 0.9,
       x: null,
       y: null,
+      width: null,
+      height: null,
     });
   });
 
@@ -90,6 +92,8 @@ describe("loadState floatBox defaults", () => {
       opacity: 0.9,
       x: null,
       y: null,
+      width: null,
+      height: null,
     });
   });
 });
@@ -150,6 +154,38 @@ describe("loadState language validation and persistence", () => {
   });
 });
 
+describe("loadState fontSize validation and persistence", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("defaults fontSize to 15 on fresh or legacy state", () => {
+    expect(loadState().fontSize).toBe(15);
+    localStorage.setItem(KEY, JSON.stringify({ aboveCode: "EMAP5" }));
+    expect(loadState().fontSize).toBe(15);
+  });
+
+  it("round-trips valid fontSize values and clamps out-of-range values", () => {
+    const state = loadState();
+    state.fontSize = 16;
+    saveState(state);
+    expect(loadState().fontSize).toBe(16);
+
+    localStorage.setItem(KEY, JSON.stringify({ fontSize: 10 }));
+    expect(loadState().fontSize).toBe(12);
+
+    localStorage.setItem(KEY, JSON.stringify({ fontSize: 30 }));
+    expect(loadState().fontSize).toBe(20);
+  });
+
+  it("falls back to 15 for invalid persisted fontSize", () => {
+    for (const bad of ["big", null, NaN]) {
+      localStorage.setItem(KEY, JSON.stringify({ fontSize: bad }));
+      expect(loadState().fontSize).toBe(15);
+    }
+  });
+});
+
 describe("loadState floatBox validation", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -183,6 +219,23 @@ describe("loadState floatBox validation", () => {
     expect(opacity).toBe(0.9);
     expect(opacity).toBeGreaterThanOrEqual(0.1);
     expect(opacity).toBeLessThanOrEqual(1.0);
+  });
+
+  it("falls back to null for missing or non-positive persisted width/height", () => {
+    persistFloatBox({ enabled: true, opacity: 0.9, x: null, y: null, width: 0, height: -50 });
+    expect(loadState().floatBox.width).toBeNull();
+    expect(loadState().floatBox.height).toBeNull();
+
+    persistFloatBox({ enabled: true, opacity: 0.9, x: null, y: null, width: "200", height: null });
+    expect(loadState().floatBox.width).toBeNull();
+    expect(loadState().floatBox.height).toBeNull();
+  });
+
+  it("preserves positive finite persisted width/height", () => {
+    persistFloatBox({ enabled: true, opacity: 0.9, x: 10, y: 20, width: 260, height: 180 });
+    const fb = loadState().floatBox;
+    expect(fb.width).toBe(260);
+    expect(fb.height).toBe(180);
   });
 
   it("falls back to the default opacity for a NaN opacity", () => {
@@ -224,25 +277,29 @@ describe("saveState/loadState floatBox round-trip", () => {
   it("preserves a valid floatBox across a save then load", () => {
     // Req 7.1–7.4 persistence: a valid floatBox survives the round-trip.
     const state = loadState();
-    state.floatBox = { enabled: false, opacity: 0.45, x: 200, y: 50 };
+    state.floatBox = { enabled: false, opacity: 0.45, x: 200, y: 50, width: 240, height: 180 };
     saveState(state);
     expect(loadState().floatBox).toEqual({
       enabled: false,
       opacity: 0.45,
       x: 200,
       y: 50,
+      width: 240,
+      height: 180,
     });
   });
 
   it("preserves a valid floatBox with null position across the round-trip", () => {
     const state = loadState();
-    state.floatBox = { enabled: true, opacity: 0.9, x: null, y: null };
+    state.floatBox = { enabled: true, opacity: 0.9, x: null, y: null, width: null, height: null };
     saveState(state);
     expect(loadState().floatBox).toEqual({
       enabled: true,
       opacity: 0.9,
       x: null,
       y: null,
+      width: null,
+      height: null,
     });
   });
 });

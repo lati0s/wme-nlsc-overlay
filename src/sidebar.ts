@@ -1,5 +1,10 @@
 import type { NlscLayer } from "./layers";
-import type { NlscState } from "./state";
+import {
+  DEFAULT_FONT_SIZE,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
+  type NlscState,
+} from "./state";
 import type { NlscController } from "./controller";
 import type { BoxControls } from "./floatbox";
 import { EYE_CARE_MODES, type EyeCareMode } from "./eyecare";
@@ -35,102 +40,120 @@ export interface SidebarCallbacks {
 const STYLE_ID = "nlsc-styles";
 
 const NLSC_STYLES = `
-/* WME's registered script tab pane is a bare container with no inner padding,
-   so our content would otherwise hug both sidebar edges. Add our own gutter. */
-.nlsc-panel { font-size: 15px; padding: 0 12px; }
-.nlsc-panel h4 { margin: 8px 0 12px; font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
-.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
+/* Topographic Drafting Instrument aesthetic:
+   Survey Pine (#18603c) for active/ON states, Cadastral Brick (#9a2b2b) for
+   destructive/OFF accents, Elevation Amber (#d97706) strictly for pinned-above
+   and DEV badge, and Drafting Paper (#f8faf8) / Dark Mineral (#1b1f1d) planes
+   divided by crisp 1px hairlines. */
+.nlsc-panel { font-size: var(--nlsc-font-base, 15px); padding: 0 12px 12px; }
+.nlsc-panel h4 { margin: 12px 0 8px; font-size: calc(var(--nlsc-font-base, 15px) * 1.07); font-weight: 600; letter-spacing: 0.01em; }
+.nlsc-dev-badge { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: 3px; background: #d97706; color: #fff; font-size: calc(var(--nlsc-font-base, 15px) * 0.73); font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; }
 
-.nlsc-add-row { display: flex; gap: 8px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-select { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, transparent); color: inherit; font-size: 15px; outline: none; }
-.nlsc-select:focus { border-color: #2d6cdf; box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
+.nlsc-add-row { display: flex; gap: 6px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid rgba(24,54,40,0.12); }
+.nlsc-select { flex: 1; min-width: 0; padding: 6px 9px; border-radius: 6px; border: 1px solid rgba(24,54,40,0.20); background: #f8faf8; color: inherit; font-size: var(--nlsc-font-base, 15px); outline: none; transition: border-color 0.15s, box-shadow 0.15s; }
+.nlsc-select:focus { border-color: #18603c; box-shadow: 0 0 0 2px rgba(24,96,60,0.22); }
 
-.nlsc-btn-primary { padding: 7px 14px; background: #2d6cdf; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 15px; white-space: nowrap; transition: background-color 0.15s, transform 0.05s; }
-.nlsc-btn-primary:hover { background: #2558b5; }
-.nlsc-btn-primary:active { background: #1f4895; transform: scale(0.97); }
+.nlsc-btn-primary { padding: 6px 13px; background: #18603c; color: #fff; border: 1px solid #18603c; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: var(--nlsc-font-base, 15px); white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, transform 0.05s; }
+.nlsc-btn-primary:hover { background: #134e31; border-color: #134e31; }
+.nlsc-btn-primary:active { background: #0f3f27; transform: scale(0.98); }
+.nlsc-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,96,60,0.3); }
 
-.nlsc-card { position: relative; margin: 6px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.2)); transition: opacity 0.15s, box-shadow 0.15s; }
+/* Unified framed layer stack — keeps overflow:visible so color popovers aren't clipped. */
+.nlsc-layer-list { background: rgba(248,250,248,0.92); border: 1px solid rgba(24,54,40,0.14); border-radius: 8px; overflow: visible; }
+.nlsc-layer-list:empty { display: none; }
+
+.nlsc-card { position: relative; margin: 0; padding: 9px 11px 9px 10px; border: none; border-radius: 0; border-left: 3px solid transparent; background: transparent; box-shadow: none; transition: opacity 0.15s, background-color 0.15s, border-color 0.15s; }
+.nlsc-card + .nlsc-card { border-top: 1px solid rgba(24,54,40,0.10); }
+.nlsc-card:first-child { border-top-left-radius: 7px; border-top-right-radius: 7px; }
+.nlsc-card:last-child { border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
+.nlsc-card.is-visible { border-left-color: #18603c; background: rgba(24,96,60,0.035); }
+.nlsc-card.is-visible.is-above { border-left-color: #d97706; background: rgba(217,119,6,0.05); }
 .nlsc-card.nlsc-dragging { opacity: 0.45; }
-.nlsc-card.nlsc-drop-above { box-shadow: 0 -3px 0 0 #2d6cdf inset, 0 -3px 0 0 #2d6cdf; }
-.nlsc-card.nlsc-drop-below { box-shadow: 0 3px 0 0 #2d6cdf inset, 0 3px 0 0 #2d6cdf; }
-.nlsc-grip { cursor: grab; user-select: none; padding: 0 2px; opacity: 0.45; font-size: 16px; line-height: 1; letter-spacing: -3px; color: inherit; }
-.nlsc-grip:hover { opacity: 0.85; }
+.nlsc-card.nlsc-drop-above { box-shadow: 0 -2px 0 0 #18603c inset, 0 -2px 0 0 #18603c; }
+.nlsc-card.nlsc-drop-below { box-shadow: 0 2px 0 0 #18603c inset, 0 2px 0 0 #18603c; }
+
+.nlsc-grip { cursor: grab; user-select: none; padding: 0 2px; opacity: 0.36; font-size: calc(var(--nlsc-font-base, 15px) * 1.07); line-height: 1; letter-spacing: -3px; color: inherit; flex-shrink: 0; }
+.nlsc-grip:hover { opacity: 0.8; }
 .nlsc-grip:active { cursor: grabbing; }
-.nlsc-row-header { display: flex; align-items: center; gap: 10px; }
+.nlsc-row-header { display: flex; align-items: center; gap: 8px; }
+.nlsc-row-meta { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-left: 16px; }
 .nlsc-name { display: flex; flex-direction: column; flex: 1; min-width: 0; word-break: break-word; line-height: 1.35; }
-.nlsc-name-title { font-weight: 600; }
-.nlsc-name-sub { font-size: 13px; opacity: 0.8; margin-top: 2px; }
+.nlsc-name-title { flex: 1; min-width: 0; font-weight: 600; line-height: 1.35; word-break: break-word; }
+.nlsc-name-sub { flex: 1; min-width: 0; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.nlsc-toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
+.nlsc-toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; margin: 0; cursor: pointer; }
 .nlsc-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
-.nlsc-toggle-slider { position: absolute; inset: 0; background-color: rgba(120,120,128,0.32); border-radius: 22px; transition: background-color 0.2s; }
-.nlsc-toggle-slider::before { content: ""; position: absolute; height: 18px; width: 18px; left: 2px; top: 2px; background-color: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
-.nlsc-toggle input:checked + .nlsc-toggle-slider { background-color: #34c759; }
+.nlsc-toggle-slider { position: absolute; inset: 0; background-color: rgba(24,54,40,0.22); border-radius: 22px; transition: background-color 0.2s; }
+.nlsc-toggle-slider::before { content: ""; position: absolute; height: 18px; width: 18px; left: 2px; top: 2px; background-color: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 2px rgba(15,28,22,0.28); }
+.nlsc-toggle input:checked + .nlsc-toggle-slider { background-color: #18603c; }
 .nlsc-toggle input:checked + .nlsc-toggle-slider::before { transform: translateX(16px); }
-.nlsc-toggle input:focus-visible + .nlsc-toggle-slider { box-shadow: 0 0 0 3px rgba(52,199,89,0.35); }
+.nlsc-toggle input:focus-visible + .nlsc-toggle-slider { box-shadow: 0 0 0 3px rgba(24,96,60,0.3); }
 
-/* "Above WME objects" icon button — distinctly different SHAPE (square)
-   from the pill toggle on the left, so the two cannot be visually confused.
-   SVG glyph depicts a "bring to front" stack: a dim back square + a
-   filled front square. The button itself becomes orange when active. */
-.nlsc-above-btn { flex-shrink: 0; width: 26px; height: 22px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.35); background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.05s; }
-.nlsc-above-btn:hover { opacity: 1; }
+/* "Above WME objects" icon button — Elevation Amber when active. */
+.nlsc-above-btn { flex-shrink: 0; width: 26px; height: 22px; border-radius: 5px; border: 1px solid rgba(24,54,40,0.20); background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.7; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.05s; }
+.nlsc-above-btn:hover { opacity: 1; background: rgba(24,54,40,0.06); }
 .nlsc-above-btn:active { transform: scale(0.94); }
-.nlsc-above-btn[aria-pressed="true"] { background: #ff9500; border-color: #ff9500; color: #fff; opacity: 1; }
-.nlsc-above-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
-.nlsc-above-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
+.nlsc-above-btn[aria-pressed="true"] { background: #d97706; border-color: #d97706; color: #fff; opacity: 1; }
+.nlsc-above-btn[aria-pressed="true"]:hover { background: #b45309; border-color: #b45309; }
+.nlsc-above-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(217,119,6,0.32); }
+.nlsc-above-btn svg { width: 16px; height: 16px; display: block; pointer-events: none; }
 
-.nlsc-remove { background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 7px; border-radius: 6px; opacity: 0.55; font-size: 15px; line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
-.nlsc-remove:hover { opacity: 1; background: rgba(255,59,48,0.12); color: #ff3b30; }
+.nlsc-remove { flex-shrink: 0; background: transparent; border: none; color: inherit; cursor: pointer; padding: 2px 6px; border-radius: 5px; opacity: 0.5; font-size: var(--nlsc-font-base, 15px); line-height: 1; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
+.nlsc-remove:hover { opacity: 1; background: rgba(154,43,43,0.10); color: #9a2b2b; }
 
 .nlsc-slider-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.nlsc-slider { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; background: rgba(120,120,128,0.3); border-radius: 2px; outline: none; }
-.nlsc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
-.nlsc-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 1px 3px rgba(0,0,0,0.25); cursor: pointer; }
-.nlsc-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-.nlsc-value { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; opacity: 0.82; }
+.nlsc-slider { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; background: rgba(24,54,40,0.16); border-radius: 2px; outline: none; }
+.nlsc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #18603c; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(15,28,22,0.3); cursor: pointer; }
+.nlsc-slider::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #18603c; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(15,28,22,0.3); cursor: pointer; }
+.nlsc-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(24,96,60,0.3); }
+.nlsc-value { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.82; }
 
-.nlsc-swatch { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(128,128,128,0.4); background: transparent; cursor: pointer; padding: 0; position: relative; transition: transform 0.05s, box-shadow 0.15s; }
-.nlsc-swatch:hover { box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
+.nlsc-swatch { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(24,54,40,0.24); background: transparent; cursor: pointer; padding: 0; position: relative; transition: transform 0.05s, box-shadow 0.15s; }
+.nlsc-swatch:hover { box-shadow: 0 0 0 3px rgba(24,96,60,0.18); }
 .nlsc-swatch:active { transform: scale(0.94); }
 .nlsc-swatch[data-original="true"]::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
 
-.nlsc-popover { position: absolute; right: 10px; top: 42px; z-index: 10; padding: 10px; border-radius: 10px; background: var(--background_default, #fff); border: 1px solid var(--hairline, rgba(128,128,128,0.3)); box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
+.nlsc-popover { position: absolute; right: 10px; top: 66px; z-index: 10; padding: 10px; border-radius: 8px; background: #f8faf8; border: 1px solid rgba(24,54,40,0.18); box-shadow: 0 8px 24px rgba(15,28,22,0.18); display: none; }
 .nlsc-popover.open { display: block; }
 .nlsc-popover-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .nlsc-popover-row + .nlsc-popover-row { margin-top: 8px; }
 .nlsc-chip { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(128,128,128,0.35); cursor: pointer; padding: 0; transition: transform 0.05s, box-shadow 0.15s; }
-.nlsc-chip:hover { box-shadow: 0 0 0 3px rgba(45,108,223,0.18); }
+.nlsc-chip:hover { box-shadow: 0 0 0 3px rgba(24,96,60,0.2); }
 .nlsc-chip:active { transform: scale(0.92); }
-.nlsc-chip.selected { box-shadow: 0 0 0 2px var(--background_default, #fff), 0 0 0 4px #2d6cdf; }
+.nlsc-chip.selected { box-shadow: 0 0 0 2px #f8faf8, 0 0 0 4px #18603c; }
 .nlsc-chip-original { background: transparent; position: relative; }
 .nlsc-chip-original::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: linear-gradient(135deg, transparent 45%, rgba(128,128,128,0.7) 47%, rgba(128,128,128,0.7) 53%, transparent 55%); }
-.nlsc-popover-label { font-size: 15px; opacity: 0.85; margin-right: 6px; }
-.nlsc-color-input { width: 32px; height: 24px; border: 1px solid rgba(128,128,128,0.35); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
+.nlsc-popover-label { font-size: var(--nlsc-font-base, 15px); opacity: 0.85; margin-right: 6px; }
+.nlsc-color-input { width: 32px; height: 24px; border: 1px solid rgba(24,54,40,0.24); border-radius: 4px; padding: 0; background: transparent; cursor: pointer; }
 
-.nlsc-eyecare-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-eyecare-group { display: flex; gap: 4px; }
-.nlsc-eyecare-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
-.nlsc-eyecare-btn:hover { background: rgba(128,128,128,0.12); }
-.nlsc-eyecare-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
-.nlsc-eyecare-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-.nlsc-eyecare-desc { margin-top: 6px; font-size: 14px; opacity: 0.82; line-height: 1.45; }
+.nlsc-eyecare-settings, .nlsc-floatbox-settings, .nlsc-font-settings, .nlsc-lang-settings { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(24,54,40,0.12); }
+.nlsc-eyecare-group, .nlsc-lang-group { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(24,54,40,0.06); border: 1px solid rgba(24,54,40,0.10); }
+.nlsc-eyecare-btn, .nlsc-lang-btn { flex: 1; min-width: 0; padding: 5px 6px; border-radius: 5px; border: none; background: transparent; color: inherit; cursor: pointer; font-size: var(--nlsc-font-base, 15px); font-weight: 500; white-space: nowrap; transition: background-color 0.15s, color 0.15s, box-shadow 0.15s; }
+.nlsc-eyecare-btn:hover, .nlsc-lang-btn:hover { background: rgba(24,54,40,0.07); }
+.nlsc-eyecare-btn[aria-pressed="true"], .nlsc-lang-btn[aria-pressed="true"] { background: #18603c; color: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(24,96,60,0.28); }
+.nlsc-eyecare-btn:focus-visible, .nlsc-lang-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,96,60,0.3); }
+.nlsc-eyecare-desc { margin-top: 6px; font-size: calc(var(--nlsc-font-base, 15px) * 0.93); opacity: 0.78; line-height: 1.45; }
+.nlsc-font-value { cursor: pointer; }
 
-.nlsc-lang-settings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--hairline, rgba(128,128,128,0.2)); }
-.nlsc-lang-group { display: flex; gap: 4px; }
-.nlsc-lang-btn { flex: 1; min-width: 0; padding: 6px 6px; border-radius: 7px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
-.nlsc-lang-btn:hover { background: rgba(128,128,128,0.12); }
-.nlsc-lang-btn[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; font-weight: 600; }
-.nlsc-lang-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(45,108,223,0.3); }
-
-[wz-theme="dark"] .nlsc-toggle-slider { background-color: rgba(120,120,128,0.5); }
-[wz-theme="dark"] .nlsc-card { border-color: rgba(255,255,255,0.1); }
-[wz-theme="dark"] .nlsc-popover { background: #1f2024; border-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-chip.selected { box-shadow: 0 0 0 2px #1f2024, 0 0 0 4px #2d6cdf; }
-[wz-theme="dark"] .nlsc-eyecare-settings { border-top-color: rgba(255,255,255,0.1); }
-[wz-theme="dark"] .nlsc-eyecare-btn { border-color: rgba(255,255,255,0.16); }
-[wz-theme="dark"] .nlsc-lang-settings { border-top-color: rgba(255,255,255,0.1); }
-[wz-theme="dark"] .nlsc-lang-btn { border-color: rgba(255,255,255,0.16); }
+[wz-theme="dark"] .nlsc-add-row { border-bottom-color: rgba(255,255,255,0.12); }
+[wz-theme="dark"] .nlsc-select { background: #1b1f1d; border-color: rgba(255,255,255,0.16); }
+[wz-theme="dark"] .nlsc-toggle-slider { background-color: rgba(255,255,255,0.2); }
+[wz-theme="dark"] .nlsc-layer-list { background: rgba(27,31,29,0.92); border-color: rgba(255,255,255,0.12); }
+[wz-theme="dark"] .nlsc-card + .nlsc-card { border-top-color: rgba(255,255,255,0.10); }
+[wz-theme="dark"] .nlsc-card.is-visible { border-left-color: #2d8a5b; background: rgba(45,138,91,0.09); }
+[wz-theme="dark"] .nlsc-card.is-visible.is-above { border-left-color: #d97706; background: rgba(217,119,6,0.11); }
+[wz-theme="dark"] .nlsc-above-btn { border-color: rgba(255,255,255,0.2); }
+[wz-theme="dark"] .nlsc-above-btn:hover { background: rgba(255,255,255,0.08); }
+[wz-theme="dark"] .nlsc-remove:hover { background: rgba(226,132,132,0.14); color: #e28484; }
+[wz-theme="dark"] .nlsc-swatch { border-color: rgba(255,255,255,0.28); }
+[wz-theme="dark"] .nlsc-slider { background: rgba(255,255,255,0.2); }
+[wz-theme="dark"] .nlsc-slider::-webkit-slider-thumb { background: #52b788; border-color: #1b1f1d; }
+[wz-theme="dark"] .nlsc-slider::-moz-range-thumb { background: #52b788; border-color: #1b1f1d; }
+[wz-theme="dark"] .nlsc-popover { background: #1b1f1d; border-color: rgba(255,255,255,0.14); }
+[wz-theme="dark"] .nlsc-chip.selected { box-shadow: 0 0 0 2px #1b1f1d, 0 0 0 4px #52b788; }
+[wz-theme="dark"] .nlsc-eyecare-settings, [wz-theme="dark"] .nlsc-floatbox-settings, [wz-theme="dark"] .nlsc-font-settings, [wz-theme="dark"] .nlsc-lang-settings { border-top-color: rgba(255,255,255,0.12); }
+[wz-theme="dark"] .nlsc-eyecare-group, [wz-theme="dark"] .nlsc-lang-group { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.10); }
+[wz-theme="dark"] .nlsc-eyecare-btn:hover, [wz-theme="dark"] .nlsc-lang-btn:hover { background: rgba(255,255,255,0.08); }
 `;
 
 function injectStyles(): void {
@@ -148,6 +171,11 @@ function injectStyles(): void {
   });
 }
 
+function applyFontSizeVar(size: number): void {
+  if (typeof document === "undefined" || !document.documentElement) return;
+  document.documentElement.style.setProperty("--nlsc-font-base", `${size}px`);
+}
+
 export function renderSidebar(
   tabLabel: HTMLElement,
   tabPane: HTMLElement,
@@ -157,6 +185,8 @@ export function renderSidebar(
   callbacks: SidebarCallbacks,
 ): void {
   injectStyles();
+  applyFontSizeVar(controller.getFontSize());
+  controller.onFontSizeChange(applyFontSizeVar);
   tabLabel.textContent = callbacks.devMode ? "NLSC Overlay [DEV]" : "NLSC Overlay";
   tabPane.classList.add("nlsc-panel");
 
@@ -232,6 +262,7 @@ export function renderSidebar(
   // defaults and user-added layers interleave freely; their visual order in
   // this container drives both the sidebar list and the OL stacking order.
   const layerList = document.createElement("div");
+  layerList.className = "nlsc-layer-list";
   tabPane.appendChild(layerList);
 
   const rowByCode = new Map<string, HTMLElement>();
@@ -363,6 +394,8 @@ export function renderSidebar(
   if (callbacks.boxControls) {
     renderFloatBoxSection(tabPane, controller, callbacks.boxControls);
   }
+
+  renderFontSizeSection(tabPane, controller);
 
   renderLanguageSection(tabPane, controller);
 
@@ -505,6 +538,61 @@ function renderFloatBoxSection(
     boxControls.setOpacity(Number(slider.value) / 100);
   });
 
+  tabPane.appendChild(section);
+}
+
+function renderFontSizeSection(
+  tabPane: HTMLElement,
+  controller: NlscController,
+): void {
+  const section = document.createElement("div");
+  section.className = "nlsc-font-settings";
+
+  const heading = document.createElement("h4");
+  section.appendChild(heading);
+
+  const sliderRow = document.createElement("div");
+  sliderRow.className = "nlsc-slider-row";
+
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.min = String(MIN_FONT_SIZE);
+  slider.max = String(MAX_FONT_SIZE);
+  slider.step = "1";
+  slider.className = "nlsc-slider nlsc-font-slider";
+
+  const valueLabel = document.createElement("span");
+  valueLabel.className = "nlsc-value nlsc-font-value";
+
+  const syncSize = (size: number): void => {
+    slider.value = String(size);
+    valueLabel.textContent = `${size}px`;
+  };
+  const syncLocale = (locale: ResolvedLocale): void => {
+    const msg = getMessages(locale);
+    heading.textContent = msg.fontSizeHeading;
+    slider.title = msg.fontSizeSliderTitle;
+    valueLabel.title = msg.fontSizeSliderTitle;
+  };
+
+  syncSize(controller.getFontSize());
+  syncLocale(controller.getLocale());
+
+  slider.addEventListener("input", () => {
+    const next = Number(slider.value);
+    valueLabel.textContent = `${next}px`;
+    controller.setFontSize(next);
+  });
+  const reset = (): void => controller.setFontSize(DEFAULT_FONT_SIZE);
+  slider.addEventListener("dblclick", reset);
+  valueLabel.addEventListener("dblclick", reset);
+
+  controller.onFontSizeChange(syncSize);
+  controller.onLanguageChange(syncLocale);
+
+  sliderRow.appendChild(slider);
+  sliderRow.appendChild(valueLabel);
+  section.appendChild(sliderRow);
   tabPane.appendChild(section);
 }
 
@@ -705,7 +793,11 @@ function renderLayerRow(
   onRemove: (() => void) | null,
 ): RowRefs {
   const row = document.createElement("div");
+  const initialVisible = Boolean(state.visible[layer.code]);
+  const initialAbove = state.aboveCode === layer.code;
   row.className = "nlsc-card";
+  row.classList.toggle("is-visible", initialVisible);
+  row.classList.toggle("is-above", initialAbove);
 
   const headerRow = document.createElement("div");
   headerRow.className = "nlsc-row-header";
@@ -715,18 +807,9 @@ function renderLayerRow(
   grip.textContent = "⋮⋮";
   headerRow.appendChild(grip);
 
-  const nameWrap = document.createElement("div");
-  nameWrap.className = "nlsc-name";
-
   const titleLine = document.createElement("span");
   titleLine.className = "nlsc-name-title";
-
-  const codeFormatLine = document.createElement("span");
-  codeFormatLine.textContent = `${layer.code} · ${layer.format}`;
-  codeFormatLine.className = "nlsc-name-sub";
-
-  nameWrap.appendChild(titleLine);
-  nameWrap.appendChild(codeFormatLine);
+  headerRow.appendChild(titleLine);
 
   const toggleLabel = document.createElement("label");
   toggleLabel.className = "nlsc-toggle";
@@ -742,10 +825,16 @@ function renderLayerRow(
   toggleLabel.appendChild(toggleSlider);
   headerRow.appendChild(toggleLabel);
 
-  headerRow.appendChild(nameWrap);
+  const metaRow = document.createElement("div");
+  metaRow.className = "nlsc-row-meta";
+
+  const codeFormatLine = document.createElement("span");
+  codeFormatLine.textContent = `${layer.code} · ${layer.format}`;
+  codeFormatLine.className = "nlsc-name-sub";
+  metaRow.appendChild(codeFormatLine);
 
   const colorCtl = renderColorControl(layer, state, controller);
-  headerRow.appendChild(colorCtl.swatch);
+  metaRow.appendChild(colorCtl.swatch);
 
   // "Above WME objects" icon button — flips this layer between the default
   // below-objects band and the above-objects band. Radio-style: only one
@@ -755,18 +844,17 @@ function renderLayerRow(
   const aboveBtn = document.createElement("button");
   aboveBtn.type = "button";
   aboveBtn.className = "nlsc-above-btn";
-  const initialAbove = state.aboveCode === layer.code;
   aboveBtn.setAttribute("aria-pressed", initialAbove ? "true" : "false");
-  if (!(state.visible[layer.code] ?? false)) aboveBtn.style.display = "none";
+  if (!initialVisible) aboveBtn.style.display = "none";
   // Inline SVG so the glyph picks up the button's `currentColor` (muted when
   // off, white-on-orange when on). Two squares: dim back, filled front =
   // canonical "bring to front" iconography.
   aboveBtn.innerHTML =
     '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-    '<rect x="2" y="5.5" width="7.5" height="7.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.55"/>' +
-    '<rect x="6.5" y="2" width="7.5" height="7.5" rx="1.4" fill="currentColor"/>' +
+    '<rect x="1.5" y="5.5" width="8.5" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.9" opacity="0.78"/>' +
+    '<rect x="6" y="1.5" width="8.5" height="8.5" rx="1.6" fill="currentColor"/>' +
     "</svg>";
-  headerRow.appendChild(aboveBtn);
+  metaRow.appendChild(aboveBtn);
 
   let removeBtn: HTMLButtonElement | null = null;
   if (onRemove) {
@@ -775,10 +863,11 @@ function renderLayerRow(
     removeBtn.textContent = "✕";
     removeBtn.className = "nlsc-remove";
     removeBtn.addEventListener("click", onRemove);
-    headerRow.appendChild(removeBtn);
+    metaRow.appendChild(removeBtn);
   }
 
   row.appendChild(headerRow);
+  row.appendChild(metaRow);
   row.appendChild(colorCtl.popover);
 
   const sliderRow = document.createElement("div");
@@ -848,6 +937,7 @@ function wireRowListeners(
   controller.onVisibleChange((code, visible) => {
     if (code !== layer.code) return;
     if (refs.checkbox.checked !== visible) refs.checkbox.checked = visible;
+    refs.row.classList.toggle("is-visible", visible);
     // "Above WME objects" is meaningless on a hidden layer — hide the button
     // so the row stays uncluttered. Persisted aboveCode survives so re-enabling
     // visibility restores the pinned state without an extra click.
@@ -870,6 +960,7 @@ function wireRowListeners(
 
   controller.onAboveChange((code, above) => {
     if (code !== layer.code) return;
+    refs.row.classList.toggle("is-above", above);
     const want = above ? "true" : "false";
     if (refs.aboveBtn.getAttribute("aria-pressed") !== want) {
       refs.aboveBtn.setAttribute("aria-pressed", want);
