@@ -67,59 +67,80 @@ const DEFAULT_OPACITY = 0.9;
 const DEFAULT_X = 80;
 const DEFAULT_Y = 100;
 
+/** Compact default and minimum floating-box dimensions (px). */
+const DEFAULT_WIDTH = 180;
+const MIN_WIDTH = 150;
+const MIN_HEIGHT = 90;
+
 /** Deferred-attach budget: retry attaching at most this often, for this long. */
 const ATTACH_RETRY_INTERVAL_MS = 1000;
 const ATTACH_RETRY_DEADLINE_MS = 30_000;
 
 
 const NLSC_FLOATBOX_STYLES = `
-.nlsc-floatbox { position: fixed; z-index: 2147483000; min-width: 240px; max-width: 360px; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--hairline, rgba(128,128,128,0.3)); background: var(--background_default, #fff); color: inherit; box-shadow: 0 6px 24px rgba(0,0,0,0.28); font-size: 15px; overflow: hidden; }
-.nlsc-floatbox-header { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: move; user-select: none; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.2)); background: rgba(128,128,128,0.08); }
+/* Topographic Drafting Instrument palette matching sidebar.ts:
+   Survey Pine (#18603c), Cadastral Brick (#9a2b2b), Elevation Amber (#d97706),
+   and Drafting Paper (#f8faf8) / Dark Mineral (#1b1f1d). */
+.nlsc-floatbox { position: fixed; z-index: 2147483000; display: flex; flex-direction: column; min-width: 150px; box-sizing: border-box; border-radius: 8px; border: 1px solid rgba(24,54,40,0.18); border-top: 2px solid #18603c; background: rgba(248,250,248,0.95); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: inherit; box-shadow: 0 10px 28px rgba(15,28,22,0.22), 0 1px 3px rgba(15,28,22,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); overflow: hidden; }
+.nlsc-floatbox-header { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: move; user-select: none; border-bottom: 1px solid rgba(24,54,40,0.10); background: rgba(24,54,40,0.045); }
 .nlsc-floatbox-title { flex: 1; min-width: 0; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: #ff9500; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.3; }
-.nlsc-floatbox-eyecare { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--hairline, rgba(128,128,128,0.16)); background: rgba(128,128,128,0.04); }
-.nlsc-floatbox-mode { flex: 1; min-width: 0; padding: 4px 6px; border-radius: 5px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; font-size: 15px; font-weight: 500; line-height: 1.3; white-space: nowrap; opacity: 0.8; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s; }
-.nlsc-floatbox-mode:hover { opacity: 1; background: rgba(128,128,128,0.12); }
-.nlsc-floatbox-mode.is-active, .nlsc-floatbox-mode[aria-pressed="true"] { background: #2d6cdf; border-color: #2d6cdf; color: #fff; opacity: 1; font-weight: 600; }
-.nlsc-floatbox-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(45,108,223,0.35); }
+.nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 4px; border-radius: 3px; background: #d97706; color: #fff; font-size: calc(var(--nlsc-font-base, 15px) * 0.73); font-weight: 700; letter-spacing: 0.04em; line-height: 1.25; }
+.nlsc-floatbox-eyecare { flex-shrink: 0; display: flex; gap: 2px; margin: 5px 6px 2px; padding: 2px; border-radius: 6px; background: rgba(24,54,40,0.07); }
+.nlsc-floatbox-mode { flex: 1; min-width: 0; padding: 3px 4px; border-radius: 4px; border: none; background: transparent; color: inherit; cursor: pointer; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); font-weight: 500; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.8; transition: opacity 0.15s, background-color 0.15s, color 0.15s, box-shadow 0.15s; }
+.nlsc-floatbox-mode:hover { opacity: 1; background: rgba(24,54,40,0.07); }
+.nlsc-floatbox-mode.is-active, .nlsc-floatbox-mode[aria-pressed="true"] { background: #18603c; color: #fff; opacity: 1; font-weight: 600; box-shadow: 0 1px 2px rgba(24,96,60,0.3); }
+.nlsc-floatbox-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(24,96,60,0.35); }
 
 /* Close_Control: a top-right × that hides the box (persisting enabled=false).
    Lives inside the draggable header but is excluded from drag (see wireDrag). */
-.nlsc-floatbox-close { flex-shrink: 0; width: 22px; height: 22px; border-radius: 6px; border: none; background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, transform 0.05s; }
-.nlsc-floatbox-close:hover { opacity: 1; background: rgba(128,128,128,0.18); }
+.nlsc-floatbox-close { flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; border: none; background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, transform 0.05s; }
+.nlsc-floatbox-close:hover { opacity: 1; background: rgba(24,54,40,0.1); }
 .nlsc-floatbox-close:active { transform: scale(0.92); }
-.nlsc-floatbox-close:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
-.nlsc-floatbox-close svg { width: 13px; height: 13px; display: block; pointer-events: none; }
-.nlsc-floatbox-rows { padding: 6px 8px; max-height: 320px; overflow-y: auto; }
-.nlsc-floatbox-empty { padding: 10px 4px; font-size: 14px; opacity: 0.8; text-align: center; }
-.nlsc-floatbox-row { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
-.nlsc-floatbox-row + .nlsc-floatbox-row { border-top: 1px solid var(--hairline, rgba(128,128,128,0.12)); }
-.nlsc-floatbox-row.is-hidden .nlsc-floatbox-label { opacity: 0.55; }
-.nlsc-floatbox-toggle { position: relative; display: inline-block; width: 32px; height: 18px; flex-shrink: 0; cursor: pointer; }
-.nlsc-floatbox-toggle input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
-.nlsc-floatbox-slider { position: absolute; inset: 0; background-color: rgba(120,120,128,0.32); border-radius: 18px; transition: background-color 0.2s; }
-.nlsc-floatbox-slider::before { content: ""; position: absolute; height: 14px; width: 14px; left: 2px; top: 2px; background-color: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
-.nlsc-floatbox-toggle input:checked + .nlsc-floatbox-slider { background-color: #34c759; }
-.nlsc-floatbox-toggle input:checked + .nlsc-floatbox-slider::before { transform: translateX(14px); }
-.nlsc-floatbox-toggle input:focus-visible + .nlsc-floatbox-slider { box-shadow: 0 0 0 3px rgba(52,199,89,0.35); }
+.nlsc-floatbox-close:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(217,119,6,0.35); }
+.nlsc-floatbox-close svg { width: 11px; height: 11px; display: block; pointer-events: none; }
+
+.nlsc-floatbox-rows { flex: 1 1 auto; min-height: 0; padding: 4px 6px 12px; max-height: 220px; overflow-y: auto; }
+.nlsc-floatbox.is-resized .nlsc-floatbox-rows { max-height: none; }
+.nlsc-floatbox-empty { padding: 8px 4px; font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.8; text-align: center; }
+.nlsc-floatbox-row { display: flex; align-items: stretch; gap: 0; margin: 3px 0; padding: 0; border-radius: 5px; overflow: hidden; cursor: default; transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s; }
+.nlsc-floatbox-row:not(.is-hidden) { background: #18603c; border: 1px solid #18603c; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 1px 2px rgba(24,96,60,0.22); }
+.nlsc-floatbox-row.is-hidden { background: #ffffff; border: 1px solid rgba(154,43,43,0.28); color: #9a2b2b; }
+
+/* Unified split-pill toggle + pin-above button (Scheme B):
+   Left segment = visibility toggle + layer name; right segment = embedded
+   full-height pin-above button separated by a subtle hairline when ON. */
+.nlsc-floatbox-toggle { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; margin: 0; box-sizing: border-box; padding: 5px 8px; border: none; border-radius: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 600; line-height: 1.3; transition: background-color 0.15s; }
+.nlsc-floatbox-toggle input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; pointer-events: none; }
+.nlsc-floatbox-toggle:focus-within { outline: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.55); }
+.nlsc-floatbox-row:not(.is-hidden) .nlsc-floatbox-toggle:hover { background: rgba(0,0,0,0.12); }
+.nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle { font-weight: 500; }
+.nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle:hover { background: #fdf3f3; }
 .nlsc-floatbox-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; user-select: none; }
 
-/* On_Top_Control: mirrors the sidebar's .nlsc-above-btn "bring to front" glyph.
-   Muted by default; orange + opaque when this layer holds the above slot. The
-   active look is keyed on both .is-active and aria-pressed="true" so either
-   stays visually correct. Hidden in-place while the layer itself is off. */
-.nlsc-floatbox-top { flex-shrink: 0; width: 26px; height: 22px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.35); background: transparent; color: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.05s; }
-.nlsc-floatbox-top:hover { opacity: 1; }
-.nlsc-floatbox-top:active { transform: scale(0.94); }
-.nlsc-floatbox-top.is-active, .nlsc-floatbox-top[aria-pressed="true"] { background: #ff9500; border-color: #ff9500; color: #fff; opacity: 1; }
-.nlsc-floatbox-top:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255,149,0,0.35); }
-.nlsc-floatbox-top:disabled { visibility: hidden; pointer-events: none; }
-.nlsc-floatbox-top svg { width: 14px; height: 14px; display: block; pointer-events: none; }
+/* Integrated On_Top_Control: seamless full-height right cap inside the ON pill.
+   Hidden via display:none when the layer is off so the label spans full width. */
+.nlsc-floatbox-top { flex-shrink: 0; width: 26px; align-self: stretch; border: none; border-left: 1px solid rgba(255,255,255,0.24); border-radius: 0; background: rgba(0,0,0,0.10); color: #ffffff; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.9; transition: background-color 0.15s, opacity 0.15s; }
+.nlsc-floatbox-top:hover { opacity: 1; background: rgba(0,0,0,0.22); }
+.nlsc-floatbox-top:active { background: rgba(0,0,0,0.30); }
+.nlsc-floatbox-top.is-active, .nlsc-floatbox-top[aria-pressed="true"] { background: #d97706; border-left-color: rgba(255,255,255,0.32); color: #ffffff; opacity: 1; }
+.nlsc-floatbox-top.is-active:hover, .nlsc-floatbox-top[aria-pressed="true"]:hover { background: #b45309; }
+.nlsc-floatbox-top:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.65); }
+.nlsc-floatbox-top:disabled { display: none; }
+.nlsc-floatbox-top svg { width: 16px; height: 16px; display: block; pointer-events: none; }
 
-[wz-theme="dark"] .nlsc-floatbox { background: #1f2024; border-color: rgba(255,255,255,0.12); }
+/* Subtle bottom-right resize grip for Issue #19 adjustable panel dimensions. */
+.nlsc-floatbox-resize { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; padding: 0; border: none; background: transparent; color: inherit; opacity: 0.45; cursor: nwse-resize; display: inline-flex; align-items: flex-end; justify-content: flex-end; z-index: 2; }
+.nlsc-floatbox-resize:hover { opacity: 0.9; }
+.nlsc-floatbox-resize:focus-visible { outline: none; opacity: 1; box-shadow: 0 0 0 2px rgba(24,96,60,0.35); }
+.nlsc-floatbox-resize svg { width: 10px; height: 10px; display: block; pointer-events: none; }
+
+[wz-theme="dark"] .nlsc-floatbox { background: rgba(27,31,29,0.95); border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b; }
 [wz-theme="dark"] .nlsc-floatbox-header { border-bottom-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); }
-[wz-theme="dark"] .nlsc-floatbox-eyecare { border-bottom-color: rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); }
-[wz-theme="dark"] .nlsc-floatbox-slider { background-color: rgba(120,120,128,0.5); }
+[wz-theme="dark"] .nlsc-floatbox-eyecare { background: rgba(255,255,255,0.08); }
+[wz-theme="dark"] .nlsc-floatbox-mode:hover { background: rgba(255,255,255,0.09); }
+[wz-theme="dark"] .nlsc-floatbox-close:hover { background: rgba(255,255,255,0.14); }
+[wz-theme="dark"] .nlsc-floatbox-row.is-hidden { background: rgba(255,255,255,0.05); border-color: rgba(226,132,132,0.36); color: #e28484; }
+[wz-theme="dark"] .nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle:hover { background: rgba(226,132,132,0.14); }
 `;
 
 /**
@@ -130,14 +151,20 @@ const NLSC_FLOATBOX_STYLES = `
  */
 const ABOVE_GLYPH_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-  '<rect x="2" y="5.5" width="7.5" height="7.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.55"/>' +
-  '<rect x="6.5" y="2" width="7.5" height="7.5" rx="1.4" fill="currentColor"/>' +
+  '<rect x="1.5" y="5.5" width="8.5" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.9" opacity="0.78"/>' +
+  '<rect x="6" y="1.5" width="8.5" height="8.5" rx="1.6" fill="currentColor"/>' +
   "</svg>";
 
 /** Inline "close" glyph (an ×) for the header's Close_Control. */
 const CLOSE_GLYPH_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true">' +
   '<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
+  "</svg>";
+
+/** Inline diagonal grip lines for the bottom-right resize handle. */
+const RESIZE_GLYPH_SVG =
+  '<svg viewBox="0 0 12 12" aria-hidden="true">' +
+  '<path d="M3 11L11 3M7 11L11 7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
   "</svg>";
 
 function injectStyles(): void {
@@ -175,6 +202,7 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   let devBadgeEl: HTMLSpanElement | null = null;
   let closeBtnEl: HTMLButtonElement | null = null;
   let eyeCareBarEl: HTMLElement | null = null;
+  let resizeHandleEl: HTMLDivElement | null = null;
   let eyeCareBtns: HTMLButtonElement[] = [];
   // Deferred-attach interval handle, active only while document.body is absent.
   let attachTimer: ReturnType<typeof setInterval> | null = null;
@@ -196,6 +224,14 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   let dragOffsetX = 0;
   let dragOffsetY = 0;
   let dragPointerId: number | null = null;
+
+  // Resize state for bottom-right pointer drag handle.
+  let resizing = false;
+  let resizeStartX = 0;
+  let resizeStartY = 0;
+  let resizeStartW = 0;
+  let resizeStartH = 0;
+  let resizePointerId: number | null = null;
 
   function resolveRoot(): HTMLElement | null {
     if (deps.root) return deps.root;
@@ -255,14 +291,22 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     const rows = document.createElement("div");
     rows.className = "nlsc-floatbox-rows";
 
+    const resizeHandle = document.createElement("div");
+    resizeHandle.className = "nlsc-floatbox-resize";
+    resizeHandle.setAttribute("role", "separator");
+    resizeHandle.innerHTML = RESIZE_GLYPH_SVG;
+
     el.appendChild(header);
     el.appendChild(eyeCareBar);
     el.appendChild(rows);
+    el.appendChild(resizeHandle);
 
     headerEl = header;
     rowsEl = rows;
+    resizeHandleEl = resizeHandle;
     updateStaticLocaleUi(controller.getLocale());
     wireDrag(header);
+    wireResize(resizeHandle);
     // Keep rapid toggle clicks or scroll gestures over the floating box from
     // triggering double-click zoom / wheel zoom on WME's map underneath.
     el.addEventListener("dblclick", (e) => e.stopPropagation());
@@ -279,6 +323,37 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   function applyOpacity(): void {
     if (!element) return;
     element.style.opacity = String(clampOpacity(state.floatBox.opacity));
+  }
+
+  /** Apply persisted width/height (or compact defaults when null). */
+  function applySize(): void {
+    if (!element) return;
+    const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+
+    const rawW =
+      typeof state.floatBox.width === "number" &&
+      Number.isFinite(state.floatBox.width) &&
+      state.floatBox.width > 0
+        ? state.floatBox.width
+        : DEFAULT_WIDTH;
+    const maxW = vw > 0 ? Math.max(MIN_WIDTH, vw) : Infinity;
+    const width = Math.max(MIN_WIDTH, Math.min(maxW, Math.round(rawW)));
+    element.style.width = `${width}px`;
+
+    if (
+      typeof state.floatBox.height === "number" &&
+      Number.isFinite(state.floatBox.height) &&
+      state.floatBox.height > 0
+    ) {
+      const maxH = vh > 0 ? Math.max(MIN_HEIGHT, vh) : Infinity;
+      const height = Math.max(MIN_HEIGHT, Math.min(maxH, Math.round(state.floatBox.height)));
+      element.style.height = `${height}px`;
+      element.classList.add("is-resized");
+    } else {
+      element.style.height = "";
+      element.classList.remove("is-resized");
+    }
   }
 
   /**
@@ -399,6 +474,82 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   }
 
   /**
+   * Bind pointer-based resizing to the bottom-right grip handle. Double-click
+   * resets width and height back to compact defaults (`null`).
+   */
+  function wireResize(handle: HTMLElement): void {
+    handle.addEventListener("pointerdown", (e: PointerEvent) => {
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
+      const parsedW = parseInt(element.style.width, 10);
+      const parsedH = parseInt(element.style.height, 10);
+      resizeStartX = e.clientX;
+      resizeStartY = e.clientY;
+      resizeStartW = rect.width || (Number.isFinite(parsedW) ? parsedW : DEFAULT_WIDTH);
+      resizeStartH = rect.height || (Number.isFinite(parsedH) ? parsedH : MIN_HEIGHT);
+      resizing = true;
+      resizePointerId = e.pointerId;
+      if (typeof handle.setPointerCapture === "function") {
+        handle.setPointerCapture(e.pointerId);
+      }
+      handle.style.userSelect = "none";
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    handle.addEventListener("pointermove", (e: PointerEvent) => {
+      if (!resizing || !element) return;
+      const rect = element.getBoundingClientRect();
+      const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+      const maxW = vw > 0 ? Math.max(MIN_WIDTH, vw - Math.max(0, rect.left)) : Infinity;
+      const maxH = vh > 0 ? Math.max(MIN_HEIGHT, vh - Math.max(0, rect.top)) : Infinity;
+      const nextW = Math.round(
+        Math.max(MIN_WIDTH, Math.min(maxW, resizeStartW + (e.clientX - resizeStartX))),
+      );
+      const nextH = Math.round(
+        Math.max(MIN_HEIGHT, Math.min(maxH, resizeStartH + (e.clientY - resizeStartY))),
+      );
+      element.style.width = `${nextW}px`;
+      element.style.height = `${nextH}px`;
+      element.classList.add("is-resized");
+      e.stopPropagation();
+    });
+
+    const endResize = (e: PointerEvent) => {
+      if (!resizing) return;
+      resizing = false;
+      if (
+        resizePointerId !== null &&
+        typeof handle.releasePointerCapture === "function"
+      ) {
+        handle.releasePointerCapture(resizePointerId);
+      }
+      resizePointerId = null;
+      handle.style.userSelect = "";
+      if (element) {
+        const w = parseInt(element.style.width, 10);
+        const h = parseInt(element.style.height, 10);
+        state.floatBox.width = Number.isFinite(w) && w >= MIN_WIDTH ? w : null;
+        state.floatBox.height = Number.isFinite(h) && h >= MIN_HEIGHT ? h : null;
+        saveState(state);
+      }
+      e.stopPropagation();
+    };
+
+    handle.addEventListener("pointerup", endResize);
+    handle.addEventListener("pointercancel", endResize);
+
+    handle.addEventListener("dblclick", (e) => {
+      state.floatBox.width = null;
+      state.floatBox.height = null;
+      saveState(state);
+      applySize();
+      e.stopPropagation();
+    });
+  }
+
+  /**
    * Rebuild the layer list on structural changes (mount or order/add/remove).
    * Visibility and above-slot updates use [[updateRowVisible]] / [[updateRowAbove]]
    * to mutate existing row nodes in-place without interrupting transitions.
@@ -455,18 +606,14 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
       controller.setVisible(code, checkbox.checked);
     });
 
-    const toggleSlider = document.createElement("span");
-    toggleSlider.className = "nlsc-floatbox-slider";
-
-    toggleLabel.appendChild(checkbox);
-    toggleLabel.appendChild(toggleSlider);
-    row.appendChild(toggleLabel);
-
     const label = document.createElement("span");
     label.className = "nlsc-floatbox-label";
     label.textContent = layerTitle;
     label.title = formatLayerTooltip(layer, locale);
-    row.appendChild(label);
+
+    toggleLabel.appendChild(checkbox);
+    toggleLabel.appendChild(label);
+    row.appendChild(toggleLabel);
 
     const active = state.aboveCode === code;
     const topBtn = document.createElement("button");
@@ -477,16 +624,11 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     topBtn.disabled = !visible;
     topBtn.innerHTML = ABOVE_GLYPH_SVG;
 
-    topBtn.addEventListener("click", () => {
+    topBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       // Defensive guard: ignore activations targeting a hidden layer.
       if (!state.visible[code]) return;
       controller.setAbove(code, state.aboveCode !== code);
-    });
-
-    row.addEventListener("click", (e) => {
-      const target = e.target as Node | null;
-      if (target && (toggleLabel.contains(target) || topBtn.contains(target))) return;
-      controller.setVisible(code, !Boolean(state.visible[code]));
     });
 
     row.appendChild(topBtn);
@@ -519,6 +661,10 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     if (eyeCareBarEl) {
       eyeCareBarEl.setAttribute("aria-label", msg.eyeCareHeading);
     }
+    if (resizeHandleEl) {
+      resizeHandleEl.title = msg.floatBoxResizeTitle;
+      resizeHandleEl.setAttribute("aria-label", msg.floatBoxResizeTitle);
+    }
     for (const btn of eyeCareBtns) {
       const mode = btn.dataset.mode as EyeCareMode;
       const text = getEyeCareText(mode, locale);
@@ -540,12 +686,19 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
    * already attached is a no-op beyond re-applying opacity/position. Returns
    * `false` when the root (document.body) is not yet available.
    */
+  function applyFontSizeVar(size: number): void {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    document.documentElement.style.setProperty("--nlsc-font-base", `${size}px`);
+  }
+
   function mount(): boolean {
     ensureElement();
     const target = resolveRoot();
     if (!target) return false;
     if (element!.parentNode !== target) target.appendChild(element!);
+    applyFontSizeVar(controller.getFontSize());
     applyOpacity();
+    applySize();
     applyPosition();
     updateStaticLocaleUi(controller.getLocale());
     updateEyeCareUi(controller.getEyeCareMode());
@@ -624,6 +777,7 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
     devBadgeEl = null;
     closeBtnEl = null;
     eyeCareBarEl = null;
+    resizeHandleEl = null;
     element = null;
     headerEl = null;
     rowsEl = null;
@@ -638,6 +792,7 @@ export function createFloatingBox(deps: FloatingBoxDeps): FloatingBoxHandle {
   controller.onAboveChange((code, above) => updateRowAbove(code, above));
   controller.onOrderChange(() => renderRows());
   controller.onEyeCareChange((mode) => updateEyeCareUi(mode));
+  controller.onFontSizeChange((size) => applyFontSizeVar(size));
   controller.onLanguageChange((locale) => {
     updateStaticLocaleUi(locale);
     renderRows();

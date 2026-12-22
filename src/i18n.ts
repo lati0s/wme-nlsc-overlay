@@ -173,8 +173,11 @@ export interface UiMessages {
   floatBoxShowLabel: string;
   floatBoxOpacityTitle: string;
   floatBoxCloseTitle: string;
+  floatBoxResizeTitle: string;
   floatBoxEmpty: string;
   languageHeading: string;
+  fontSizeHeading: string;
+  fontSizeSliderTitle: string;
   langAutoLabel: string;
   langAutoTitle: string;
   langZhTwLabel: string;
@@ -203,8 +206,11 @@ const MESSAGES: Record<ResolvedLocale, UiMessages> = {
     floatBoxShowLabel: "顯示懸浮視窗",
     floatBoxOpacityTitle: "懸浮視窗透明度",
     floatBoxCloseTitle: "關閉懸浮視窗",
+    floatBoxResizeTitle: "拖曳調整大小（雙擊重設）",
     floatBoxEmpty: "目前沒有已加入的圖層",
     languageHeading: "介面語言",
+    fontSizeHeading: "文字大小",
+    fontSizeSliderTitle: "等比調整介面文字大小（雙擊重設）",
     langAutoLabel: "自動",
     langAutoTitle: "自動跟隨 WME 介面語言",
     langZhTwLabel: "繁體中文",
@@ -231,8 +237,11 @@ const MESSAGES: Record<ResolvedLocale, UiMessages> = {
     floatBoxShowLabel: "Show floating panel",
     floatBoxOpacityTitle: "Floating panel opacity",
     floatBoxCloseTitle: "Close floating panel",
+    floatBoxResizeTitle: "Drag to resize (double-click to reset)",
     floatBoxEmpty: "No layers added",
     languageHeading: "Language",
+    fontSizeHeading: "Font Size",
+    fontSizeSliderTitle: "Scale UI font size proportionally (double-click to reset)",
     langAutoLabel: "Auto",
     langAutoTitle: "Follow WME interface language",
     langZhTwLabel: "繁體中文",

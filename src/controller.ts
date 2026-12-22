@@ -1,5 +1,11 @@
 import type { NlscLayer } from "./layers";
-import { saveState, type NlscState } from "./state";
+import {
+  DEFAULT_FONT_SIZE,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
+  saveState,
+  type NlscState,
+} from "./state";
 import { isEyeCareMode, type EyeCareMode } from "./eyecare";
 import {
   isLanguagePref,
@@ -23,6 +29,7 @@ export type AboveListener = (code: string, above: boolean) => void;
 export type OrderListener = (order: readonly string[]) => void;
 export type EyeCareListener = (mode: EyeCareMode) => void;
 export type LanguageListener = (locale: ResolvedLocale, pref: LanguagePref) => void;
+export type FontSizeListener = (fontSize: number) => void;
 
 /**
  * Single source of truth for layer visibility/opacity/color. Both the sidebar
@@ -38,6 +45,7 @@ export class NlscController {
   private readonly orderListeners: OrderListener[] = [];
   private readonly eyeCareListeners: EyeCareListener[] = [];
   private readonly languageListeners: LanguageListener[] = [];
+  private readonly fontSizeListeners: FontSizeListener[] = [];
 
   constructor(
     private readonly state: NlscState,
@@ -200,6 +208,27 @@ export class NlscController {
 
   onLanguageChange(handler: LanguageListener): void {
     this.languageListeners.push(handler);
+  }
+
+  getFontSize(): number {
+    const raw = this.state.fontSize;
+    if (typeof raw !== "number" || !Number.isFinite(raw)) {
+      return DEFAULT_FONT_SIZE;
+    }
+    return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(raw)));
+  }
+
+  setFontSize(size: number): void {
+    if (typeof size !== "number" || !Number.isFinite(size)) return;
+    const clamped = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(size)));
+    if (this.getFontSize() === clamped) return;
+    this.state.fontSize = clamped;
+    saveState(this.state);
+    for (const fn of this.fontSizeListeners) fn(clamped);
+  }
+
+  onFontSizeChange(handler: FontSizeListener): void {
+    this.fontSizeListeners.push(handler);
   }
 }
 
