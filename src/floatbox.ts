@@ -25,6 +25,7 @@ import {
   getMessages,
   type ResolvedLocale,
 } from "./i18n";
+import { darkRule } from "./theme";
 
 export interface FloatingBoxDeps {
   controller: NlscController;
@@ -81,7 +82,7 @@ const NLSC_FLOATBOX_STYLES = `
 /* Topographic Drafting Instrument palette matching sidebar.ts:
    Survey Pine (#18603c), Cadastral Brick (#9a2b2b), Elevation Amber (#d97706),
    and Drafting Paper (#f8faf8) / Dark Mineral (#1b1f1d). */
-.nlsc-floatbox { position: fixed; z-index: 2147483000; display: flex; flex-direction: column; min-width: 150px; box-sizing: border-box; border-radius: 8px; border: 1px solid rgba(24,54,40,0.18); border-top: 2px solid #18603c; background: rgba(248,250,248,0.95); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: inherit; box-shadow: 0 10px 28px rgba(15,28,22,0.22), 0 1px 3px rgba(15,28,22,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); overflow: hidden; }
+.nlsc-floatbox { position: fixed; z-index: 2147483000; display: flex; flex-direction: column; min-width: 150px; box-sizing: border-box; border-radius: 8px; border: 1px solid rgba(24,54,40,0.18); border-top: 2px solid #18603c; background: rgba(248,250,248,0.95); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #16241d; box-shadow: 0 10px 28px rgba(15,28,22,0.22), 0 1px 3px rgba(15,28,22,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); overflow: hidden; }
 .nlsc-floatbox-header { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: move; user-select: none; border-bottom: 1px solid rgba(24,54,40,0.10); background: rgba(24,54,40,0.045); }
 .nlsc-floatbox-title { flex: 1; min-width: 0; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 4px; border-radius: 3px; background: #d97706; color: #fff; font-size: calc(var(--nlsc-font-base, 15px) * 0.73); font-weight: 700; letter-spacing: 0.04em; line-height: 1.25; }
@@ -134,13 +135,13 @@ const NLSC_FLOATBOX_STYLES = `
 .nlsc-floatbox-resize:focus-visible { outline: none; opacity: 1; box-shadow: 0 0 0 2px rgba(24,96,60,0.35); }
 .nlsc-floatbox-resize svg { width: 10px; height: 10px; display: block; pointer-events: none; }
 
-[wz-theme="dark"] .nlsc-floatbox { background: rgba(27,31,29,0.95); border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b; }
-[wz-theme="dark"] .nlsc-floatbox-header { border-bottom-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); }
-[wz-theme="dark"] .nlsc-floatbox-eyecare { background: rgba(255,255,255,0.08); }
-[wz-theme="dark"] .nlsc-floatbox-mode:hover { background: rgba(255,255,255,0.09); }
-[wz-theme="dark"] .nlsc-floatbox-close:hover { background: rgba(255,255,255,0.14); }
-[wz-theme="dark"] .nlsc-floatbox-row.is-hidden { background: rgba(255,255,255,0.05); border-color: rgba(226,132,132,0.36); color: #e28484; }
-[wz-theme="dark"] .nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle:hover { background: rgba(226,132,132,0.14); }
+${darkRule(".nlsc-floatbox", "background: rgba(27,31,29,0.95); color: #edf1f4; border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b;")}
+${darkRule(".nlsc-floatbox-header", "border-bottom-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.05);")}
+${darkRule(".nlsc-floatbox-eyecare", "background: rgba(255,255,255,0.08);")}
+${darkRule(".nlsc-floatbox-mode:hover", "background: rgba(255,255,255,0.09);")}
+${darkRule(".nlsc-floatbox-close:hover", "background: rgba(255,255,255,0.14);")}
+${darkRule(".nlsc-floatbox-row.is-hidden", "background: rgba(255,255,255,0.05); border-color: rgba(226,132,132,0.36); color: #e28484;")}
+${darkRule(".nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle:hover", "background: rgba(226,132,132,0.14);")}
 `;
 
 /**

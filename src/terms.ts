@@ -4,6 +4,7 @@
  * TERMS.md in the repo root; keep both in sync when editing.
  */
 import { getMessages, type ResolvedLocale } from "./i18n";
+import { darkRule } from "./theme";
 
 const STYLE_ID = "nlsc-terms-styles";
 
@@ -14,7 +15,7 @@ const STYLES = `
 .nlsc-terms-link:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,96,60,0.28); border-radius: 4px; }
 
 .nlsc-modal-backdrop { position: fixed; inset: 0; background: rgba(15,28,22,0.48); z-index: 2147483100; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.nlsc-modal { background: #f8faf8; color: inherit; border: 1px solid rgba(24,54,40,0.16); border-top: 2px solid #18603c; border-radius: 8px; max-width: 760px; width: 100%; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 18px 48px rgba(15,28,22,0.3); }
+.nlsc-modal { background: #f8faf8; color: #16241d; border: 1px solid rgba(24,54,40,0.16); border-top: 2px solid #18603c; border-radius: 8px; max-width: 760px; width: 100%; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 18px 48px rgba(15,28,22,0.3); }
 .nlsc-modal-header { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid rgba(24,54,40,0.12); }
 .nlsc-modal-title { flex: 1; font-size: calc(var(--nlsc-font-base, 15px) * 1.2); font-weight: 600; margin: 0; }
 .nlsc-modal-close { background: transparent; border: none; color: inherit; cursor: pointer; padding: 4px 10px; border-radius: 5px; font-size: calc(var(--nlsc-font-base, 15px) * 1.2); line-height: 1; opacity: 0.7; }
@@ -29,13 +30,13 @@ const STYLES = `
 .nlsc-modal-body strong { font-weight: 600; }
 .nlsc-modal-body .nlsc-terms-meta { margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(24,54,40,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.8; }
 
-[wz-theme="dark"] .nlsc-terms-link { color: #52b788; }
-[wz-theme="dark"] .nlsc-modal { background: #1b1f1d; border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b; }
-[wz-theme="dark"] .nlsc-modal-header { border-bottom-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-modal-body a { color: #52b788; }
-[wz-theme="dark"] .nlsc-modal-body .nlsc-terms-meta { border-top-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-terms-footer { border-top-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-modal-close:hover { background: rgba(226,132,132,0.14); color: #e28484; }
+${darkRule(".nlsc-terms-link", "color: #52b788;")}
+${darkRule(".nlsc-modal", "background: #1b1f1d; color: #edf1f4; border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b;")}
+${darkRule(".nlsc-modal-header", "border-bottom-color: rgba(255,255,255,0.12);")}
+${darkRule(".nlsc-modal-body a", "color: #52b788;")}
+${darkRule(".nlsc-modal-body .nlsc-terms-meta", "border-top-color: rgba(255,255,255,0.12);")}
+${darkRule(".nlsc-terms-footer", "border-top-color: rgba(255,255,255,0.12);")}
+${darkRule(".nlsc-modal-close:hover", "background: rgba(226,132,132,0.14); color: #e28484;")}
 `;
 
 function injectStyles(): void {
