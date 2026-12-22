@@ -4,7 +4,7 @@
 // @description       Overlay Taiwan NLSC WMTS tiles in Waze Map Editor
 // @description:zh-TW 在 Waze 地圖編輯器（WME）疊加臺灣內政部國土測繪中心（NLSC）WMTS 圖磚作為視覺參考圖層
 // @namespace   https://github.com/waze-community-taiwan/wme-nlsc-overlay
-// @version     0.5.1
+// @version     0.5.2
 // @author      Waze Community Taiwan
 // @license     MIT
 // @match       https://www.waze.com/*editor*
@@ -22,7 +22,7 @@
 (function () {
     'use strict';
 
-    const __SCRIPT_VERSION__ = "0.5.1";
+    const __SCRIPT_VERSION__ = "0.5.2";
     const __SCRIPT_DEV__ = false;
 
     // NLSC WMTS template: https://wmts.nlsc.gov.tw/wmts/{LAYER}/default/GoogleMapsCompatible/{z}/{y}/{x}  (note: {y} before {x} — WMTS axis order, NOT slippy)
@@ -798,6 +798,31 @@
     }
 
     /**
+     * Dark-theme ancestor selectors supported by the userscript UI:
+     * - WME native dark theme: `[wz-theme="dark"]`
+     * - WME Studio dark theme: `[data-wme-studio-theme="dark"]`
+     * - Generic dark theme fallback: `[data-theme="dark"]`
+     */
+    const DARK_THEME_SELECTORS = [
+        '[wz-theme="dark"]',
+        '[data-wme-studio-theme="dark"]',
+        '[data-theme="dark"]',
+    ];
+    /**
+     * Expand one or more comma-separated selectors across every supported
+     * dark-theme ancestor selector and return a single CSS rule string.
+     */
+    function darkRule(selectors, declarations) {
+        const expanded = selectors
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .flatMap((sel) => DARK_THEME_SELECTORS.map((prefix) => `${prefix} ${sel}`))
+            .join(", ");
+        return `${expanded} { ${declarations} }`;
+    }
+
+    /**
      * Terms-of-service dialog. Adds a "服務使用條款" / "Terms of Service" footer link
      * to the sidebar that opens a modal with the full TOS text. Content mirrors
      * TERMS.md in the repo root; keep both in sync when editing.
@@ -810,7 +835,7 @@
 .nlsc-terms-link:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,96,60,0.28); border-radius: 4px; }
 
 .nlsc-modal-backdrop { position: fixed; inset: 0; background: rgba(15,28,22,0.48); z-index: 2147483100; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.nlsc-modal { background: #f8faf8; color: inherit; border: 1px solid rgba(24,54,40,0.16); border-top: 2px solid #18603c; border-radius: 8px; max-width: 760px; width: 100%; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 18px 48px rgba(15,28,22,0.3); }
+.nlsc-modal { background: #f8faf8; color: #16241d; border: 1px solid rgba(24,54,40,0.16); border-top: 2px solid #18603c; border-radius: 8px; max-width: 760px; width: 100%; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 18px 48px rgba(15,28,22,0.3); }
 .nlsc-modal-header { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid rgba(24,54,40,0.12); }
 .nlsc-modal-title { flex: 1; font-size: calc(var(--nlsc-font-base, 15px) * 1.2); font-weight: 600; margin: 0; }
 .nlsc-modal-close { background: transparent; border: none; color: inherit; cursor: pointer; padding: 4px 10px; border-radius: 5px; font-size: calc(var(--nlsc-font-base, 15px) * 1.2); line-height: 1; opacity: 0.7; }
@@ -825,13 +850,13 @@
 .nlsc-modal-body strong { font-weight: 600; }
 .nlsc-modal-body .nlsc-terms-meta { margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(24,54,40,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); opacity: 0.8; }
 
-[wz-theme="dark"] .nlsc-terms-link { color: #52b788; }
-[wz-theme="dark"] .nlsc-modal { background: #1b1f1d; border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b; }
-[wz-theme="dark"] .nlsc-modal-header { border-bottom-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-modal-body a { color: #52b788; }
-[wz-theme="dark"] .nlsc-modal-body .nlsc-terms-meta { border-top-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-terms-footer { border-top-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-modal-close:hover { background: rgba(226,132,132,0.14); color: #e28484; }
+${darkRule(".nlsc-terms-link", "color: #52b788;")}
+${darkRule(".nlsc-modal", "background: #1b1f1d; color: #edf1f4; border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b;")}
+${darkRule(".nlsc-modal-header", "border-bottom-color: rgba(255,255,255,0.12);")}
+${darkRule(".nlsc-modal-body a", "color: #52b788;")}
+${darkRule(".nlsc-modal-body .nlsc-terms-meta", "border-top-color: rgba(255,255,255,0.12);")}
+${darkRule(".nlsc-terms-footer", "border-top-color: rgba(255,255,255,0.12);")}
+${darkRule(".nlsc-modal-close:hover", "background: rgba(226,132,132,0.14); color: #e28484;")}
 `;
     function injectStyles$2() {
         if (typeof document === "undefined")
@@ -1162,23 +1187,23 @@
 
 [wz-theme="dark"] .nlsc-add-row { border-bottom-color: rgba(255,255,255,0.12); }
 [wz-theme="dark"] .nlsc-select { background: #1b1f1d; border-color: rgba(255,255,255,0.16); }
-[wz-theme="dark"] .nlsc-toggle-slider { background-color: rgba(255,255,255,0.2); }
-[wz-theme="dark"] .nlsc-layer-list { background: rgba(27,31,29,0.92); border-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-card + .nlsc-card { border-top-color: rgba(255,255,255,0.10); }
-[wz-theme="dark"] .nlsc-card.is-visible { border-left-color: #2d8a5b; background: rgba(45,138,91,0.09); }
-[wz-theme="dark"] .nlsc-card.is-visible.is-above { border-left-color: #d97706; background: rgba(217,119,6,0.11); }
-[wz-theme="dark"] .nlsc-above-btn { border-color: rgba(255,255,255,0.2); }
-[wz-theme="dark"] .nlsc-above-btn:hover { background: rgba(255,255,255,0.08); }
-[wz-theme="dark"] .nlsc-remove:hover { background: rgba(226,132,132,0.14); color: #e28484; }
-[wz-theme="dark"] .nlsc-swatch { border-color: rgba(255,255,255,0.28); }
-[wz-theme="dark"] .nlsc-slider { background: rgba(255,255,255,0.2); }
-[wz-theme="dark"] .nlsc-slider::-webkit-slider-thumb { background: #52b788; border-color: #1b1f1d; }
-[wz-theme="dark"] .nlsc-slider::-moz-range-thumb { background: #52b788; border-color: #1b1f1d; }
-[wz-theme="dark"] .nlsc-popover { background: #1b1f1d; border-color: rgba(255,255,255,0.14); }
-[wz-theme="dark"] .nlsc-chip.selected { box-shadow: 0 0 0 2px #1b1f1d, 0 0 0 4px #52b788; }
-[wz-theme="dark"] .nlsc-eyecare-settings, [wz-theme="dark"] .nlsc-floatbox-settings, [wz-theme="dark"] .nlsc-font-settings, [wz-theme="dark"] .nlsc-lang-settings { border-top-color: rgba(255,255,255,0.12); }
-[wz-theme="dark"] .nlsc-eyecare-group, [wz-theme="dark"] .nlsc-lang-group { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.10); }
-[wz-theme="dark"] .nlsc-eyecare-btn:hover, [wz-theme="dark"] .nlsc-lang-btn:hover { background: rgba(255,255,255,0.08); }
+${darkRule(".nlsc-toggle-slider", "background-color: rgba(255,255,255,0.2);")}
+${darkRule(".nlsc-layer-list", "background: rgba(27,31,29,0.92); border-color: rgba(255,255,255,0.12);")}
+${darkRule(".nlsc-card + .nlsc-card", "border-top-color: rgba(255,255,255,0.10);")}
+${darkRule(".nlsc-card.is-visible", "border-left-color: #2d8a5b; background: rgba(45,138,91,0.09);")}
+${darkRule(".nlsc-card.is-visible.is-above", "border-left-color: #d97706; background: rgba(217,119,6,0.11);")}
+${darkRule(".nlsc-above-btn", "border-color: rgba(255,255,255,0.2);")}
+${darkRule(".nlsc-above-btn:hover", "background: rgba(255,255,255,0.08);")}
+${darkRule(".nlsc-remove:hover", "background: rgba(226,132,132,0.14); color: #e28484;")}
+${darkRule(".nlsc-swatch", "border-color: rgba(255,255,255,0.28);")}
+${darkRule(".nlsc-slider", "background: rgba(255,255,255,0.2);")}
+${darkRule(".nlsc-slider::-webkit-slider-thumb", "background: #52b788; border-color: #1b1f1d;")}
+${darkRule(".nlsc-slider::-moz-range-thumb", "background: #52b788; border-color: #1b1f1d;")}
+${darkRule(".nlsc-popover", "background: #1b1f1d; border-color: rgba(255,255,255,0.14);")}
+${darkRule(".nlsc-chip.selected", "box-shadow: 0 0 0 2px #1b1f1d, 0 0 0 4px #52b788;")}
+${darkRule(".nlsc-eyecare-settings, .nlsc-floatbox-settings, .nlsc-font-settings, .nlsc-lang-settings", "border-top-color: rgba(255,255,255,0.12);")}
+${darkRule(".nlsc-eyecare-group, .nlsc-lang-group", "background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.10);")}
+${darkRule(".nlsc-eyecare-btn:hover, .nlsc-lang-btn:hover", "background: rgba(255,255,255,0.08);")}
 `;
     function injectStyles$1() {
         if (typeof document === "undefined")
@@ -1886,7 +1911,7 @@
 /* Topographic Drafting Instrument palette matching sidebar.ts:
    Survey Pine (#18603c), Cadastral Brick (#9a2b2b), Elevation Amber (#d97706),
    and Drafting Paper (#f8faf8) / Dark Mineral (#1b1f1d). */
-.nlsc-floatbox { position: fixed; z-index: 2147483000; display: flex; flex-direction: column; min-width: 150px; box-sizing: border-box; border-radius: 8px; border: 1px solid rgba(24,54,40,0.18); border-top: 2px solid #18603c; background: rgba(248,250,248,0.95); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: inherit; box-shadow: 0 10px 28px rgba(15,28,22,0.22), 0 1px 3px rgba(15,28,22,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); overflow: hidden; }
+.nlsc-floatbox { position: fixed; z-index: 2147483000; display: flex; flex-direction: column; min-width: 150px; box-sizing: border-box; border-radius: 8px; border: 1px solid rgba(24,54,40,0.18); border-top: 2px solid #18603c; background: rgba(248,250,248,0.95); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #16241d; box-shadow: 0 10px 28px rgba(15,28,22,0.22), 0 1px 3px rgba(15,28,22,0.12); font-size: calc(var(--nlsc-font-base, 15px) * 0.87); overflow: hidden; }
 .nlsc-floatbox-header { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: move; user-select: none; border-bottom: 1px solid rgba(24,54,40,0.10); background: rgba(24,54,40,0.045); }
 .nlsc-floatbox-title { flex: 1; min-width: 0; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nlsc-floatbox-dev { flex-shrink: 0; padding: 1px 4px; border-radius: 3px; background: #d97706; color: #fff; font-size: calc(var(--nlsc-font-base, 15px) * 0.73); font-weight: 700; letter-spacing: 0.04em; line-height: 1.25; }
@@ -1939,13 +1964,13 @@
 .nlsc-floatbox-resize:focus-visible { outline: none; opacity: 1; box-shadow: 0 0 0 2px rgba(24,96,60,0.35); }
 .nlsc-floatbox-resize svg { width: 10px; height: 10px; display: block; pointer-events: none; }
 
-[wz-theme="dark"] .nlsc-floatbox { background: rgba(27,31,29,0.95); border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b; }
-[wz-theme="dark"] .nlsc-floatbox-header { border-bottom-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); }
-[wz-theme="dark"] .nlsc-floatbox-eyecare { background: rgba(255,255,255,0.08); }
-[wz-theme="dark"] .nlsc-floatbox-mode:hover { background: rgba(255,255,255,0.09); }
-[wz-theme="dark"] .nlsc-floatbox-close:hover { background: rgba(255,255,255,0.14); }
-[wz-theme="dark"] .nlsc-floatbox-row.is-hidden { background: rgba(255,255,255,0.05); border-color: rgba(226,132,132,0.36); color: #e28484; }
-[wz-theme="dark"] .nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle:hover { background: rgba(226,132,132,0.14); }
+${darkRule(".nlsc-floatbox", "background: rgba(27,31,29,0.95); color: #edf1f4; border-color: rgba(255,255,255,0.14); border-top-color: #2d8a5b;")}
+${darkRule(".nlsc-floatbox-header", "border-bottom-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.05);")}
+${darkRule(".nlsc-floatbox-eyecare", "background: rgba(255,255,255,0.08);")}
+${darkRule(".nlsc-floatbox-mode:hover", "background: rgba(255,255,255,0.09);")}
+${darkRule(".nlsc-floatbox-close:hover", "background: rgba(255,255,255,0.14);")}
+${darkRule(".nlsc-floatbox-row.is-hidden", "background: rgba(255,255,255,0.05); border-color: rgba(226,132,132,0.36); color: #e28484;")}
+${darkRule(".nlsc-floatbox-row.is-hidden .nlsc-floatbox-toggle:hover", "background: rgba(226,132,132,0.14);")}
 `;
     /**
      * Inline "bring to front" glyph (dim back square + filled front square),
