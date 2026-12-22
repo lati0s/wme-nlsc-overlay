@@ -58,6 +58,30 @@ function isImageryLayer(layer: unknown, base: unknown): boolean {
   return false;
 }
 
+/**
+ * Layers that must stay visible even above a pinned ("above objects") NLSC
+ * overlay:
+ * - Active OpenLayers drawing handlers (`OpenLayers.Handler.Path`, `.Polygon`,
+ *   `.Point`, etc.) and WME's `sketch` layer so newly drawn road geometry is
+ *   never obscured mid-edit.
+ * - Junction Angle Info (`junction_angles`) turn-angle overlay icons.
+ */
+const JUNCTION_ANGLES_RE = /^junction[_\s-]*angles?$/i;
+
+function isTopOverlayLayer(layer: unknown): boolean {
+  const l = layer as { name?: unknown; uniqueName?: unknown };
+  if (!l) return false;
+  if (typeof l.name === "string") {
+    if (l.name.startsWith("OpenLayers.Handler.")) return true;
+    if (l.name === "sketch") return true;
+    if (JUNCTION_ANGLES_RE.test(l.name)) return true;
+  }
+  if (typeof l.uniqueName === "string" && JUNCTION_ANGLES_RE.test(l.uniqueName)) {
+    return true;
+  }
+  return false;
+}
+
 export function restackLayers(
   olMap: RestackOlMap,
   tileLayersByCode: ReadonlyMap<string, unknown>,
@@ -83,17 +107,19 @@ export function restackLayers(
   const belowLowestFirst = belowTopFirst.slice().reverse();
   const aboveLowestFirst = aboveTopFirst.slice().reverse();
 
-  // Imagery first (preserve existing relative order so toggling one aerial
-  // on/off doesn't shuffle the others), then our below-band, then editor
-  // layers, then our above-band on top of everything.
+  // Four-band stack (low → high):
+  //   [imagery…, below NLSC…, editor objects…, above NLSC…, active drawing + junction angles…]
   const imagery = snapshot.filter((l) => !nlscSet.has(l) && isImageryLayer(l, base));
-  const others = snapshot.filter((l) => !nlscSet.has(l) && !isImageryLayer(l, base));
+  const nonImagery = snapshot.filter((l) => !nlscSet.has(l) && !isImageryLayer(l, base));
+  const editorOthers = nonImagery.filter((l) => !isTopOverlayLayer(l));
+  const topOverlays = nonImagery.filter((l) => isTopOverlayLayer(l));
 
   const target: unknown[] = [
     ...imagery,
     ...belowLowestFirst,
-    ...others,
+    ...editorOthers,
     ...aboveLowestFirst,
+    ...topOverlays,
   ];
 
   // Skip no-op writes — each setLayerIndex re-applies CSS z-indexes across
