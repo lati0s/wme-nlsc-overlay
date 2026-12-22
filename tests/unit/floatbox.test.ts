@@ -1053,6 +1053,11 @@ describe("compact combined toggle pill (Scheme B) and adjustable resize (Issue #
     expect(css).toContain("gap: 0;");
     expect(css).toContain("border-left: 1px solid rgba(255,255,255,0.24);");
     expect(css).toContain("[wz-theme=\"dark\"] .nlsc-floatbox-row.is-hidden");
+    expect(css).toContain("[data-wme-studio-theme=\"dark\"] .nlsc-floatbox");
+    expect(css).toContain("[data-wme-studio-theme=\"dark\"] .nlsc-floatbox-row.is-hidden");
+    expect(css).toContain("[data-theme=\"dark\"] .nlsc-floatbox");
+    expect(css).toContain("color: #16241d;");
+    expect(css).toContain("color: #edf1f4;");
   });
 
   it("does not accidentally toggle visibility when clicking row gap outside pill button", () => {
